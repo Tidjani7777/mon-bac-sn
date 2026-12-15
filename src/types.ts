@@ -2,9 +2,23 @@ export type Serie = 'S1' | 'S2' | 'S3' | 'L1' | 'L2' | "L'1" | 'G' | 'T';
 
 export type UserRole = 'student' | 'admin';
 
-export type LV1 = 'Anglais' | 'Espagnol' | 'Allemand' | 'Arabe' | 'Portugais' | 'Italien' | 'Russe';
+export type LV1 =
+  | 'Anglais'
+  | 'Espagnol'
+  | 'Allemand'
+  | 'Arabe'
+  | 'Portugais'
+  | 'Italien'
+  | 'Russe';
 
-export type LV2 = 'Espagnol' | 'Allemand' | 'Arabe' | 'Portugais' | 'Italien' | 'Russe' | 'Anglais';
+export type LV2 =
+  | 'Espagnol'
+  | 'Allemand'
+  | 'Arabe'
+  | 'Portugais'
+  | 'Italien'
+  | 'Russe'
+  | 'Anglais';
 
 export const ALL_SERIES: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
 
@@ -94,8 +108,11 @@ export interface Quiz {
 }
 
 export interface Flashcard {
+  id?: string;
   front: string;
   back: string;
+  subject?: string;
+  deck_title?: string;
 }
 
 export type FlashcardItem = Flashcard;
