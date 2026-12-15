@@ -1,8 +1,8 @@
 import { UserProfile, QuizQuestion } from '../types';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const GROQ_MODEL = 'openai/gpt-oss-120b';
-const GROQ_FALLBACK_MODEL = 'llama-3.1-8b-instant';
+const GROQ_MODEL: string = 'openai/gpt-oss-120b';
+const GROQ_FALLBACK_MODEL: string = 'llama-3.1-8b-instant';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
