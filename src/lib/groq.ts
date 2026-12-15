@@ -9,83 +9,99 @@ export interface ChatMessage {
   content: string;
 }
 
-function extractAndParseJSON<T>(rawText: string): T {
-  let cleaned = rawText
-    .replace(/```json|```/gi, '')
+function sanitizeJsonString(raw: string): string {
+  let s = raw
+    .replace(/^\uFEFF/, '')
+    .replace(/```json\s*/gi, '')
+    .replace(/```\s*/g, '')
     .trim();
 
-  const firstBrace = cleaned.indexOf('{');
-  const firstBracket = cleaned.indexOf('[');
-  let startIdx = -1;
+  const firstObj = s.indexOf('{');
+  const firstArr = s.indexOf('[');
+  let start = -1;
 
-  if (firstBrace !== -1 && firstBracket !== -1) {
-    startIdx = Math.min(firstBrace, firstBracket);
-  } else if (firstBrace !== -1) {
-    startIdx = firstBrace;
-  } else if (firstBracket !== -1) {
-    startIdx = firstBracket;
+  if (firstObj !== -1 && firstArr !== -1) {
+    start = Math.min(firstObj, firstArr);
+  } else if (firstObj !== -1) {
+    start = firstObj;
+  } else if (firstArr !== -1) {
+    start = firstArr;
   }
 
-  if (startIdx > 0) {
-    cleaned = cleaned.slice(startIdx);
+  if (start > 0) {
+    s = s.slice(start);
   }
+
+  const lastObj = s.lastIndexOf('}');
+  const lastArr = s.lastIndexOf(']');
+  const end = Math.max(lastObj, lastArr);
+  if (end !== -1 && end < s.length - 1) {
+    s = s.slice(0, end + 1);
+  }
+
+  // Supprime les virgules traînantes avant } ou ]
+  s = s.replace(/,\s*([}\]])/g, '$1');
+
+  // Échappe les sauts de ligne de contrôle non échappés à l'intérieur des chaînes
+  let result = '';
+  let insideString = false;
+  let isEscaped = false;
+
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (isEscaped) {
+      result += c;
+      isEscaped = false;
+      continue;
+    }
+    if (c === '\\') {
+      result += c;
+      isEscaped = true;
+      continue;
+    }
+    if (c === '"') {
+      insideString = !insideString;
+      result += c;
+      continue;
+    }
+    if (insideString && c === '\n') {
+      result += '\\n';
+      continue;
+    }
+    if (insideString && c === '\r') {
+      continue;
+    }
+    if (insideString && c === '\t') {
+      result += '\\t';
+      continue;
+    }
+    result += c;
+  }
+
+  return result;
+}
+
+function extractAndParseJSON<T>(rawText: string): T {
+  const cleaned = sanitizeJsonString(rawText);
 
   try {
     return JSON.parse(cleaned) as T;
   } catch {
-    // Tente de réparer d'éventuels retours à la ligne bruts ou guillemets internes dans les valeurs
-    let fixed = '';
-    let inString = false;
-    let escaped = false;
-
-    for (let i = 0; i < cleaned.length; i++) {
-      const ch = cleaned[i];
-      if (escaped) {
-        fixed += ch;
-        escaped = false;
-        continue;
-      }
-      if (ch === '\\') {
-        fixed += ch;
-        escaped = true;
-        continue;
-      }
-      if (ch === '"') {
-        if (!inString) {
-          inString = true;
-          fixed += ch;
-        } else {
-          // Vérifie si ce guillemet ferme réellement la chaîne JSON
-          const rest = cleaned.slice(i + 1).trimStart();
-          if (
-            rest.startsWith(',') ||
-            rest.startsWith('}') ||
-            rest.startsWith(']') ||
-            rest.startsWith(':') ||
-            rest.length === 0
-          ) {
-            inString = false;
-            fixed += ch;
-          } else {
-            fixed += '\\"';
-          }
-        }
-        continue;
-      }
-      if (inString && (ch === '\n' || ch === '\r')) {
-        fixed += ch === '\n' ? '\\n' : '';
-        continue;
-      }
-      fixed += ch;
-    }
-
+    // Si le modèle a renvoyé { "flashcards": [...] } ou { "questions": [...] }
     try {
-      return JSON.parse(fixed) as T;
+      const wrapped = JSON.parse(cleaned) as Record<string, unknown>;
+      for (const val of Object.values(wrapped)) {
+        if (Array.isArray(val)) {
+          return val as unknown as T;
+        }
+      }
     } catch {
-      throw new Error(
-        'La réponse générée par l’IA était trop longue ou incomplète. Réessaie avec un sujet plus concis ou clique à nouveau sur Générer.'
-      );
+      // Ignore et lance l'erreur explicite
     }
+
+    throw new Error(
+      'La réponse générée par l’IA était trop longue ou incomplète. Réessaie avec un sujet plus concis ou clique à nouveau sur Générer.'
+    );
   }
 }
 
@@ -177,7 +193,7 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans markdown ni texte autour) re
       {
         role: 'system',
         content:
-          'Tu es un professeur agrégé du programme officiel de Terminale au Sénégal. Tu réponds uniquement en JSON valide, sans sauts de ligne bruts non échappés.'
+          'Tu es un professeur agrégé du programme officiel de Terminale au Sénégal. Tu réponds uniquement en JSON valide.'
       },
       { role: 'user', content: prompt }
     ],
@@ -219,7 +235,7 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans markdown ni texte autour) :
       {
         role: 'system',
         content:
-          'Tu es un correcteur officiel du Baccalauréat au Sénégal. Tu réponds uniquement en JSON valide, sans sauts de ligne bruts non échappés.'
+          'Tu es un correcteur officiel du Baccalauréat au Sénégal. Tu réponds uniquement en JSON valide.'
       },
       { role: 'user', content: prompt }
     ],
@@ -233,12 +249,12 @@ export async function generateFlashcardsWithAI(
   topic: string,
   serie: string
 ): Promise<{ front: string; back: string }[]> {
-  const prompt = `Génère un paquet de 6 flashcards de révision de niveau Terminale Sénégal (Série ${serie}) en "${subject}" sur le thème "${topic}".
+  const prompt = `Génère un paquet de 6 flashcards de révision courtes et précises de niveau Terminale Sénégal (Série ${serie}) en "${subject}" sur le thème "${topic}".
 Réponds UNIQUEMENT avec un tableau JSON valide (sans markdown ni texte autour) respectant ce format :
 [
   {
     "front": "Notion clé, date, formule ou question courte",
-    "back": "Définition précise, explication ou réponse attendue au Bac"
+    "back": "Définition concise et claire attendue au Bac"
   }
 ]`;
 
