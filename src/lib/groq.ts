@@ -9,6 +9,86 @@ export interface ChatMessage {
   content: string;
 }
 
+function extractAndParseJSON<T>(rawText: string): T {
+  let cleaned = rawText
+    .replace(/```json|```/gi, '')
+    .trim();
+
+  const firstBrace = cleaned.indexOf('{');
+  const firstBracket = cleaned.indexOf('[');
+  let startIdx = -1;
+
+  if (firstBrace !== -1 && firstBracket !== -1) {
+    startIdx = Math.min(firstBrace, firstBracket);
+  } else if (firstBrace !== -1) {
+    startIdx = firstBrace;
+  } else if (firstBracket !== -1) {
+    startIdx = firstBracket;
+  }
+
+  if (startIdx > 0) {
+    cleaned = cleaned.slice(startIdx);
+  }
+
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    // Tente de réparer d'éventuels retours à la ligne bruts ou guillemets internes dans les valeurs
+    let fixed = '';
+    let inString = false;
+    let escaped = false;
+
+    for (let i = 0; i < cleaned.length; i++) {
+      const ch = cleaned[i];
+      if (escaped) {
+        fixed += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        fixed += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        if (!inString) {
+          inString = true;
+          fixed += ch;
+        } else {
+          // Vérifie si ce guillemet ferme réellement la chaîne JSON
+          const rest = cleaned.slice(i + 1).trimStart();
+          if (
+            rest.startsWith(',') ||
+            rest.startsWith('}') ||
+            rest.startsWith(']') ||
+            rest.startsWith(':') ||
+            rest.length === 0
+          ) {
+            inString = false;
+            fixed += ch;
+          } else {
+            fixed += '\\"';
+          }
+        }
+        continue;
+      }
+      if (inString && (ch === '\n' || ch === '\r')) {
+        fixed += ch === '\n' ? '\\n' : '';
+        continue;
+      }
+      fixed += ch;
+    }
+
+    try {
+      return JSON.parse(fixed) as T;
+    } catch {
+      throw new Error(
+        'La réponse générée par l’IA était trop longue ou incomplète. Réessaie avec un sujet plus concis ou clique à nouveau sur Générer.'
+      );
+    }
+  }
+}
+
 async function requestGroqCompletion(
   model: string,
   messages: { role: string; content: string }[],
@@ -29,7 +109,7 @@ async function requestGroqCompletion(
       model,
       messages,
       temperature,
-      max_tokens: 2048
+      max_tokens: 4096
     })
   });
 
@@ -83,13 +163,13 @@ export async function generateCourseWithAI(
   topic: string,
   serie: string
 ): Promise<{ title: string; chapter: string; summary: string; content: string }> {
-  const prompt = `Rédige une fiche de cours complète et structurée de niveau Terminale Sénégal (Série ${serie}) pour la matière "${subject}" sur le thème "${topic}".
+  const prompt = `Rédige une fiche de cours structurée et claire de niveau Terminale Sénégal (Série ${serie}) pour la matière "${subject}" sur le thème "${topic}".
 Réponds UNIQUEMENT avec un objet JSON valide (sans markdown ni texte autour) respectant ce format :
 {
   "title": "Titre précis de la leçon",
   "chapter": "Chapitre correspondant au programme sénégalais",
   "summary": "Résumé synthétique en 2 phrases",
-  "content": "Cours complet bien structuré avec titres en majuscules, définitions clés, explications détaillées, exemples et points à retenir pour le Bac."
+  "content": "Cours structuré avec titres en majuscules, définitions clés, explications claires, exemples et points à retenir pour le Bac."
 }`;
 
   const raw = await callGroq(
@@ -97,14 +177,13 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans markdown ni texte autour) re
       {
         role: 'system',
         content:
-          'Tu es un professeur agrégé du programme officiel de Terminale au Sénégal. Tu réponds uniquement en JSON valide.'
+          'Tu es un professeur agrégé du programme officiel de Terminale au Sénégal. Tu réponds uniquement en JSON valide, sans sauts de ligne bruts non échappés.'
       },
       { role: 'user', content: prompt }
     ],
     0.4
   );
-  const cleaned = raw.replace(/```json|```/g, '').trim();
-  return JSON.parse(cleaned);
+  return extractAndParseJSON(raw);
 }
 
 export async function generateAnnaleCorrectionWithAI(
@@ -120,19 +199,19 @@ export async function generateAnnaleCorrectionWithAI(
 """
 ${subjectContent}
 """
-Rédige un corrigé type complet, détaillé et méthodologique conforme aux attentes des correcteurs du Bac au Sénégal.
+Rédige un corrigé type clair, structuré et méthodologique conforme aux attentes des correcteurs du Bac au Sénégal (sois concis et bien organisé pour tenir dans la réponse).
 Réponds UNIQUEMENT avec un objet JSON valide (sans markdown ni texte autour) :
 {
   "title": "Titre suggéré pour cette annale",
   "subject_content": ${JSON.stringify(subjectContent)},
-  "correction_content": "Corrigé complet et détaillé (introduction, plan ou étapes de résolution, rédaction complète, conclusion et conseils méthodologiques)."
+  "correction_content": "Corrigé structuré (introduction, plan détaillé, développements essentiels, conclusion et conseils méthodologiques)."
 }`
-    : `Crée un sujet type d'examen du Baccalauréat Sénégalais (Série ${serie}) en "${subject}" portant sur "${topicHint || 'le programme officiel'}", accompagné de son corrigé détaillé.
+    : `Crée un sujet type d'examen du Baccalauréat Sénégalais (Série ${serie}) en "${subject}" portant sur "${topicHint || 'le programme officiel'}", accompagné de son corrigé structuré (reste concis et complet).
 Réponds UNIQUEMENT avec un objet JSON valide (sans markdown ni texte autour) :
 {
   "title": "Sujet type Bac Sénégal — ${subject}",
-  "subject_content": "Énoncé complet du sujet d'examen",
-  "correction_content": "Corrigé détaillé conforme aux critères de notation du Bac sénégalais"
+  "subject_content": "Énoncé clair du sujet d'examen",
+  "correction_content": "Corrigé structuré conforme aux critères de notation du Bac sénégalais"
 }`;
 
   const raw = await callGroq(
@@ -140,14 +219,13 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans markdown ni texte autour) :
       {
         role: 'system',
         content:
-          'Tu es un correcteur officiel du Baccalauréat au Sénégal. Tu réponds uniquement en JSON valide.'
+          'Tu es un correcteur officiel du Baccalauréat au Sénégal. Tu réponds uniquement en JSON valide, sans sauts de ligne bruts non échappés.'
       },
       { role: 'user', content: prompt }
     ],
     0.4
   );
-  const cleaned = raw.replace(/```json|```/g, '').trim();
-  return JSON.parse(cleaned);
+  return extractAndParseJSON(raw);
 }
 
 export async function generateFlashcardsWithAI(
@@ -175,8 +253,7 @@ Réponds UNIQUEMENT avec un tableau JSON valide (sans markdown ni texte autour) 
     ],
     0.4
   );
-  const cleaned = raw.replace(/```json|```/g, '').trim();
-  return JSON.parse(cleaned);
+  return extractAndParseJSON(raw);
 }
 
 export async function generateQuizWithAI(
@@ -206,6 +283,5 @@ Réponds UNIQUEMENT avec un tableau JSON valide (sans markdown ni texte autour) 
     ],
     0.4
   );
-  const cleaned = raw.replace(/```json|```/g, '').trim();
-  return JSON.parse(cleaned);
+  return extractAndParseJSON(raw);
 }
