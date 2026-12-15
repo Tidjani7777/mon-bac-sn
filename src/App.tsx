@@ -60,6 +60,7 @@ export default function App() {
   const [progress, setProgress] = useState<UserProgress[]>([]);
   const [students, setStudents] = useState<UserProfile[]>([]);
 
+  const [selectedSubject, setSelectedSubject] = useState<string | null>(null);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [selectedAnnale, setSelectedAnnale] = useState<Annale | null>(null);
   const [showCorrection, setShowCorrection] = useState(false);
@@ -245,8 +246,8 @@ export default function App() {
                 </button>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                • Sur <strong>iPhone / Safari</strong> : appuie sur le bouton <strong>Partager</strong> en bas puis choisis <strong>« Sur l&apos;écran d&apos;accueil »</strong>.<br /><br />
-                • Sur <strong>Android / Chrome / PC</strong> : clique sur l&apos;icône d&apos;installation dans la barre d&apos;adresse du navigateur.
+- Sur <strong>iPhone / Safari</strong> : appuie sur le bouton <strong>Partager</strong> en bas puis choisis <strong>« Sur l&apos;écran d&apos;accueil »</strong>.<br /><br />
+- Sur <strong>Android / Chrome / PC</strong> : clique sur l&apos;icône d&apos;installation dans la barre d&apos;adresse du navigateur.
               </p>
               <button
                 onClick={() => setShowIOSGuide(false)}
@@ -274,6 +275,21 @@ export default function App() {
   if (profile.role === 'admin') {
     navItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
   }
+
+  const getChapterOrder = (chapter?: string | null, fallbackIndex = 999): number => {
+    if (!chapter) return fallbackIndex;
+    const match = chapter.match(/(?:chapitre|ch\.?|leçon)?\s*(\d+)/i);
+    return match ? parseInt(match[1], 10) : fallbackIndex;
+  };
+
+  const formatChapterLabel = (chapter: string | null | undefined, index: number): string => {
+    const clean = (chapter || '').trim();
+    if (!clean) return `Chapitre ${index + 1}`;
+    if (/^(chapitre|ch\.?)\s*\d+/i.test(clean)) return clean;
+    const numMatch = clean.match(/^(\d+)\s*[-–:.]\s*(.+)$/);
+    if (numMatch) return `Chapitre ${numMatch[1]} — ${numMatch[2]}`;
+    return `Chapitre ${index + 1} — ${clean}`;
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
@@ -328,6 +344,7 @@ export default function App() {
                   key={item.id}
                   onClick={() => {
                     setSection(item.id);
+                    setSelectedSubject(null);
                     setSelectedCourse(null);
                     setSelectedAnnale(null);
                     setActiveQuiz(null);
@@ -400,7 +417,7 @@ export default function App() {
                   onClick={() => setSelectedCourse(null)}
                   className="text-xs font-bold text-emerald-700 hover:underline"
                 >
-                  ← Retour à la liste des cours
+                  ← Retour aux chapitres
                 </button>
                 <div>
                   <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700">
@@ -422,22 +439,117 @@ export default function App() {
                   Marquer ce cours comme révisé
                 </button>
               </div>
-            ) : (
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {courses.map((c) => (
-                  <div
-                    key={c.id}
-                    onClick={() => setSelectedCourse(c)}
-                    className="cursor-pointer bg-white p-5 rounded-2xl border border-slate-200 hover:border-emerald-400 transition space-y-2"
-                  >
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
-                      {c.subject}
-                    </span>
-                    <h3 className="font-bold text-slate-900">{c.title}</h3>
-                    <p className="text-xs text-slate-600 line-clamp-2">{c.summary || c.content}</p>
+            ) : selectedSubject ? (
+              (() => {
+                const subjectCourses = courses
+                  .filter((c) => (c.subject || 'Autres').trim() === selectedSubject)
+                  .slice()
+                  .sort((a, b) => getChapterOrder(a.chapter) - getChapterOrder(b.chapter));
+
+                return (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-4">
+                      <button
+                        onClick={() => setSelectedSubject(null)}
+                        className="text-xs font-bold text-emerald-700 hover:underline"
+                      >
+                        ← Retour aux matières
+                      </button>
+                      <span className="text-xs font-bold px-3 py-1 rounded-full bg-blue-50 text-blue-700">
+                        {selectedSubject}
+                      </span>
+                    </div>
+
+                    <h2 className="text-xl font-bold text-slate-900">
+                      Chapitres — {selectedSubject}
+                    </h2>
+
+                    {subjectCourses.length === 0 ? (
+                      <div className="bg-white p-6 rounded-2xl border border-slate-200 text-sm text-slate-500">
+                        Aucun chapitre disponible pour cette matière pour le moment.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {subjectCourses.map((course, idx) => {
+                          const chapterHeading = formatChapterLabel(course.chapter, idx);
+                          const isDone = progress.some(
+                            (p) => p.item_type === 'course' && p.item_id === course.id && p.completed
+                          );
+                          return (
+                            <div
+                              key={course.id}
+                              onClick={() => setSelectedCourse(course)}
+                              className="cursor-pointer bg-white p-5 rounded-2xl border border-slate-200 hover:border-emerald-500 transition flex items-center justify-between gap-4"
+                            >
+                              <div className="space-y-1">
+                                <div className="text-xs font-extrabold uppercase tracking-wide text-emerald-700">
+                                  {chapterHeading}
+                                </div>
+                                <h3 className="font-bold text-slate-900 text-base">{course.title}</h3>
+                                <p className="text-xs text-slate-600 line-clamp-2">
+                                  {course.summary || course.content}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {isDone && (
+                                  <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">
+                                    Révisé
+                                  </span>
+                                )}
+                                <span className="text-xs font-bold text-slate-400">→</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                ))}
-              </div>
+                );
+              })()
+            ) : (
+              (() => {
+                const subjectsMap = new Map<string, number>();
+                courses.forEach((c) => {
+                  const subj = (c.subject || 'Autres').trim();
+                  subjectsMap.set(subj, (subjectsMap.get(subj) || 0) + 1);
+                });
+                const subjects = Array.from(subjectsMap.entries());
+
+                return (
+                  <div className="space-y-4">
+                    <div>
+                      <h2 className="text-xl font-bold text-slate-900">Choisis une matière</h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Sélectionne une matière pour accéder à ses chapitres numérotés.
+                      </p>
+                    </div>
+
+                    {subjects.length === 0 ? (
+                      <div className="bg-white p-6 rounded-2xl border border-slate-200 text-sm text-slate-500">
+                        Aucun cours publié pour le moment.
+                      </div>
+                    ) : (
+                      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {subjects.map(([subj, count]) => (
+                          <div
+                            key={subj}
+                            onClick={() => setSelectedSubject(subj)}
+                            className="cursor-pointer bg-white p-5 rounded-2xl border border-slate-200 hover:border-emerald-500 transition space-y-2"
+                          >
+                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                              Matière
+                            </span>
+                            <h3 className="font-bold text-slate-900 text-lg">{subj}</h3>
+                            <p className="text-xs font-semibold text-emerald-700">
+                              {count} {count > 1 ? 'chapitres / fiches' : 'chapitre / fiche'} →
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
             )}
           </div>
         )}
