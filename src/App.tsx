@@ -50,11 +50,13 @@ type ActiveSection =
   | 'account'
   | 'admin';
 
+type ProfileWithExtras = UserProfile & { phone?: string; email?: string };
+
 const OFFLINE_CACHE_KEY = 'monbac_offline_cache_v1';
 
 export default function App() {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profile, setProfile] = useState<ProfileWithExtras | null>(null);
   const [userEmail, setUserEmail] = useState<string>('');
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
@@ -141,7 +143,7 @@ export default function App() {
         .single();
 
       if (prof) {
-        const typedProf = prof as UserProfile & { phone?: string; email?: string };
+        const typedProf = prof as ProfileWithExtras;
         setProfile(typedProf);
         setEditFirstName(typedProf.first_name || '');
         setEditSerie(typedProf.serie || 'S1');
@@ -280,15 +282,27 @@ export default function App() {
     setSavingAccount(true);
     setAccountStatusMsg(null);
     try {
-      const updatedFields = {
-        first_name: editFirstName.trim() || profile.first_name,
-        serie: editSerie.trim() || profile.serie,
-        phone: editPhone.trim()
-      };
+      const nextFirstName = editFirstName.trim() || profile.first_name;
+      const nextSerie = ((editSerie.trim() || profile.serie) as UserProfile['serie']);
+      const nextPhone = editPhone.trim();
+
       if (isOnline) {
-        await supabase.from('profiles').update(updatedFields).eq('id', profile.id);
+        await supabase
+          .from('profiles')
+          .update({
+            first_name: nextFirstName,
+            serie: nextSerie,
+            phone: nextPhone
+          })
+          .eq('id', profile.id);
       }
-      const nextProfile = { ...profile, ...updatedFields };
+
+      const nextProfile: ProfileWithExtras = {
+        ...profile,
+        first_name: nextFirstName,
+        serie: nextSerie,
+        phone: nextPhone
+      };
       setProfile(nextProfile);
       setIsEditingProfile(false);
       setAccountStatusMsg('Profil mis à jour.');
@@ -391,13 +405,11 @@ export default function App() {
     return `Chapitre ${index + 1} — ${clean}`;
   };
 
-  const profileWithExtras = profile as UserProfile & { phone?: string; email?: string };
-  const displayPhone = profileWithExtras.phone || editPhone || 'Non renseigné';
-  const displayEmail = userEmail || profileWithExtras.email || 'Non renseigné';
+  const displayPhone = profile.phone || editPhone || 'Non renseigné';
+  const displayEmail = userEmail || profile.email || 'Non renseigné';
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col text-base pb-20 sm:pb-8">
-      {/* En-tête supérieur */}
       <header className="sticky top-0 z-30 bg-indigo-700 text-white shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
@@ -406,7 +418,10 @@ export default function App() {
             </div>
             <div className="truncate">
               <div className="font-bold text-lg leading-tight truncate">
-                Monbac <span className="font-normal text-indigo-100">· {navItems.find((n) => n.id === section)?.label || 'Accueil'}</span>
+                Monbac{' '}
+                <span className="font-normal text-indigo-100">
+                  · {navItems.find((n) => n.id === section)?.label || 'Accueil'}
+                </span>
               </div>
               <div className="text-xs sm:text-sm text-indigo-100 truncate">
                 Série {profile.serie}
@@ -441,7 +456,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Navigation desktop / tablette */}
         <nav className="hidden sm:block bg-indigo-800/95 border-t border-indigo-600/50 overflow-x-auto">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-1.5 py-2">
             {navItems.map((item) => {
@@ -473,7 +487,6 @@ export default function App() {
         </nav>
       </header>
 
-      {/* Contenu principal */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         {section === 'overview' && (
           <div className="space-y-6">
@@ -944,7 +957,6 @@ export default function App() {
         )}
       </main>
 
-      {/* Barre de navigation fixe en bas sur mobile */}
       <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 shadow-lg overflow-x-auto">
         <div className="flex items-center justify-around px-1 py-1.5 min-w-max w-full">
           {navItems.map((item) => {
