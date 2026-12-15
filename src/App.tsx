@@ -212,10 +212,12 @@ export default function App() {
 
   if (loadingAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-900 text-white">
-        <div className="flex flex-col items-center gap-3">
-          <GraduationCap className="w-10 h-10 text-emerald-400 animate-bounce" />
-          <p className="text-sm text-slate-300">Chargement de ton espace MonBac...</p>
+      <div className="min-h-screen flex items-center justify-center bg-slate-900 text-white p-6">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <GraduationCap className="w-11 h-11 text-emerald-400 animate-bounce" />
+          <p className="text-base text-slate-200 font-medium">
+            Chargement de ton espace MonBac...
+          </p>
         </div>
       </div>
     );
@@ -238,20 +240,21 @@ export default function App() {
         )}
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-sm w-full p-6 space-y-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="font-bold text-slate-900">Installer MonBac sur ton appareil</h3>
-                <button onClick={() => setShowIOSGuide(false)}>
-                  <X className="w-5 h-5 text-slate-400" />
+                <h3 className="font-bold text-lg text-slate-900">Installer MonBac sur ton appareil</h3>
+                <button onClick={() => setShowIOSGuide(false)} className="p-1">
+                  <X className="w-5 h-5 text-slate-500" />
                 </button>
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-- Sur <strong>iPhone / Safari</strong> : appuie sur le bouton <strong>Partager</strong> en bas puis choisis <strong>« Sur l&apos;écran d&apos;accueil »</strong>.<br /><br />
-- Sur <strong>Android / Chrome / PC</strong> : clique sur l&apos;icône d&apos;installation dans la barre d&apos;adresse du navigateur.
+              <p className="text-sm text-slate-700 leading-relaxed">
+                - Sur <strong>iPhone / Safari</strong> : appuie sur le bouton <strong>Partager</strong> en bas puis choisis <strong>« Sur l&apos;écran d&apos;accueil »</strong>.
+                <br />
+                <br />- Sur <strong>Android / Chrome / PC</strong> : clique sur l&apos;icône d&apos;installation dans la barre d&apos;adresse du navigateur.
               </p>
               <button
                 onClick={() => setShowIOSGuide(false)}
-                className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                className="w-full py-3 rounded-xl bg-emerald-600 text-white text-sm font-bold"
               >
                 Compris !
               </button>
@@ -292,50 +295,50 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen bg-slate-50 flex flex-col text-base">
       <header className="sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
               <GraduationCap className="w-5 h-5" />
             </div>
-            <div>
-              <div className="font-bold text-base leading-none">MonBac</div>
-              <div className="text-[11px] text-emerald-400 font-semibold mt-0.5">
+            <div className="truncate">
+              <div className="font-bold text-base sm:text-lg leading-tight truncate">MonBac</div>
+              <div className="text-xs sm:text-sm text-emerald-400 font-semibold truncate">
                 Série {profile.serie}
                 {profile.lv1 ? ` • ${profile.lv1}/${profile.lv2}` : ''}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 shrink-0">
             {!isOnline && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-semibold">
-                <WifiOff className="w-3.5 h-3.5" />
-                Mode Hors Ligne
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/20 text-amber-300 text-xs sm:text-sm font-semibold">
+                <WifiOff className="w-4 h-4" />
+                Hors ligne
               </span>
             )}
             {!isInstalled && (
               <button
                 onClick={triggerInstall}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold transition"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs sm:text-sm font-semibold transition"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-4 h-4" />
                 <span className="hidden sm:inline">Installer l&apos;app</span>
               </button>
             )}
             <button
               onClick={handleLogout}
-              className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+              className="p-2.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
               title="Se déconnecter"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        <nav className="bg-slate-800/80 border-t border-slate-800 overflow-x-auto">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-1 py-2">
+        <nav className="bg-slate-800/90 border-t border-slate-800 overflow-x-auto">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 flex gap-1.5 py-2.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -349,13 +352,13 @@ export default function App() {
                     setSelectedAnnale(null);
                     setActiveQuiz(null);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap transition ${
                     active
                       ? 'bg-emerald-600 text-white shadow-sm'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-700/60'
+                      : 'text-slate-200 hover:text-white hover:bg-slate-700/70'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className="w-4 h-4 shrink-0" />
                   {item.label}
                 </button>
               );
@@ -367,43 +370,43 @@ export default function App() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         {section === 'overview' && (
           <div className="space-y-6">
-            <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+                <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
                   Bon courage {profile.first_name} !
                 </h1>
-                <p className="text-sm text-slate-600 mt-1">
+                <p className="text-base text-slate-600 mt-1.5 leading-relaxed">
                   Ton espace est configuré pour la <strong>Série {profile.serie}</strong>
                   {profile.lv1 ? ` (LV1 : ${profile.lv1}, LV2 : ${profile.lv2})` : ''}.
                 </p>
               </div>
               <button
                 onClick={() => setSection('tania')}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-900 text-white text-sm sm:text-base font-semibold hover:bg-slate-800"
               >
-                <Sparkles className="w-4 h-4 text-emerald-400" />
+                <Sparkles className="w-5 h-5 text-emerald-400" />
                 Discuter avec Tania
               </button>
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white p-5 rounded-2xl border border-slate-200">
-                <div className="text-xs font-semibold text-slate-500">Cours disponibles</div>
-                <div className="text-2xl font-extrabold text-slate-900 mt-1">{courses.length}</div>
+                <div className="text-sm font-semibold text-slate-500">Cours disponibles</div>
+                <div className="text-3xl font-extrabold text-slate-900 mt-1">{courses.length}</div>
               </div>
               <div className="bg-white p-5 rounded-2xl border border-slate-200">
-                <div className="text-xs font-semibold text-slate-500">Capsules Audio</div>
-                <div className="text-2xl font-extrabold text-emerald-600 mt-1">{audios.length}</div>
+                <div className="text-sm font-semibold text-slate-500">Capsules Audio</div>
+                <div className="text-3xl font-extrabold text-emerald-600 mt-1">{audios.length}</div>
               </div>
               <div className="bg-white p-5 rounded-2xl border border-slate-200">
-                <div className="text-xs font-semibold text-slate-500">Annales & Quiz</div>
-                <div className="text-2xl font-extrabold text-amber-600 mt-1">
+                <div className="text-sm font-semibold text-slate-500">Annales & Quiz</div>
+                <div className="text-3xl font-extrabold text-amber-600 mt-1">
                   {annales.length + quizzes.length}
                 </div>
               </div>
               <div className="bg-white p-5 rounded-2xl border border-slate-200">
-                <div className="text-xs font-semibold text-slate-500">Activités validées</div>
-                <div className="text-2xl font-extrabold text-blue-600 mt-1">{progress.length}</div>
+                <div className="text-sm font-semibold text-slate-500">Activités validées</div>
+                <div className="text-3xl font-extrabold text-blue-600 mt-1">{progress.length}</div>
               </div>
             </div>
           </div>
@@ -412,30 +415,32 @@ export default function App() {
         {section === 'courses' && (
           <div className="space-y-4">
             {selectedCourse ? (
-              <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 space-y-5">
+              <div className="bg-white rounded-2xl p-5 sm:p-8 border border-slate-200 space-y-5">
                 <button
                   onClick={() => setSelectedCourse(null)}
-                  className="text-xs font-bold text-emerald-700 hover:underline"
+                  className="text-sm font-bold text-emerald-700 hover:underline py-1"
                 >
                   ← Retour aux chapitres
                 </button>
                 <div>
-                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700">
+                  <span className="text-xs sm:text-sm font-bold px-3 py-1 rounded-full bg-blue-50 text-blue-700">
                     {selectedCourse.subject}
                   </span>
-                  <h2 className="text-2xl font-bold text-slate-900 mt-2">{selectedCourse.title}</h2>
+                  <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-2.5 leading-snug">
+                    {selectedCourse.title}
+                  </h2>
                   {selectedCourse.chapter && (
-                    <p className="text-xs text-slate-500 mt-1">{selectedCourse.chapter}</p>
+                    <p className="text-sm text-slate-500 mt-1">{selectedCourse.chapter}</p>
                   )}
                 </div>
-                <div className="prose max-w-none text-sm text-slate-800 whitespace-pre-wrap leading-relaxed border-t border-slate-100 pt-4">
+                <div className="prose max-w-none text-base sm:text-[17px] text-slate-800 whitespace-pre-wrap leading-relaxed border-t border-slate-100 pt-5">
                   {selectedCourse.content}
                 </div>
                 <button
                   onClick={() => recordProgress('course', selectedCourse.id)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 text-white text-sm sm:text-base font-semibold hover:bg-emerald-700"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
+                  <CheckCircle2 className="w-5 h-5" />
                   Marquer ce cours comme révisé
                 </button>
               </div>
@@ -448,28 +453,28 @@ export default function App() {
 
                 return (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
                       <button
                         onClick={() => setSelectedSubject(null)}
-                        className="text-xs font-bold text-emerald-700 hover:underline"
+                        className="text-sm font-bold text-emerald-700 hover:underline py-1"
                       >
                         ← Retour aux matières
                       </button>
-                      <span className="text-xs font-bold px-3 py-1 rounded-full bg-blue-50 text-blue-700">
+                      <span className="text-xs sm:text-sm font-bold px-3 py-1 rounded-full bg-blue-50 text-blue-700">
                         {selectedSubject}
                       </span>
                     </div>
 
-                    <h2 className="text-xl font-bold text-slate-900">
+                    <h2 className="text-2xl font-bold text-slate-900">
                       Chapitres — {selectedSubject}
                     </h2>
 
                     {subjectCourses.length === 0 ? (
-                      <div className="bg-white p-6 rounded-2xl border border-slate-200 text-sm text-slate-500">
+                      <div className="bg-white p-6 rounded-2xl border border-slate-200 text-base text-slate-500">
                         Aucun chapitre disponible pour cette matière pour le moment.
                       </div>
                     ) : (
-                      <div className="space-y-3">
+                      <div className="space-y-3.5">
                         {subjectCourses.map((course, idx) => {
                           const chapterHeading = formatChapterLabel(course.chapter, idx);
                           const isDone = progress.some(
@@ -481,22 +486,24 @@ export default function App() {
                               onClick={() => setSelectedCourse(course)}
                               className="cursor-pointer bg-white p-5 rounded-2xl border border-slate-200 hover:border-emerald-500 transition flex items-center justify-between gap-4"
                             >
-                              <div className="space-y-1">
-                                <div className="text-xs font-extrabold uppercase tracking-wide text-emerald-700">
+                              <div className="space-y-1.5">
+                                <div className="text-xs sm:text-sm font-extrabold uppercase tracking-wide text-emerald-700">
                                   {chapterHeading}
                                 </div>
-                                <h3 className="font-bold text-slate-900 text-base">{course.title}</h3>
-                                <p className="text-xs text-slate-600 line-clamp-2">
+                                <h3 className="font-bold text-slate-900 text-lg leading-snug">
+                                  {course.title}
+                                </h3>
+                                <p className="text-sm text-slate-600 line-clamp-2 leading-relaxed">
                                   {course.summary || course.content}
                                 </p>
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
                                 {isDone && (
-                                  <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">
+                                  <span className="text-xs font-semibold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700">
                                     Révisé
                                   </span>
                                 )}
-                                <span className="text-xs font-bold text-slate-400">→</span>
+                                <span className="text-lg font-bold text-slate-400">→</span>
                               </div>
                             </div>
                           );
@@ -518,14 +525,14 @@ export default function App() {
                 return (
                   <div className="space-y-4">
                     <div>
-                      <h2 className="text-xl font-bold text-slate-900">Choisis une matière</h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
+                      <h2 className="text-2xl font-bold text-slate-900">Choisis une matière</h2>
+                      <p className="text-sm sm:text-base text-slate-600 mt-1">
                         Sélectionne une matière pour accéder à ses chapitres numérotés.
                       </p>
                     </div>
 
                     {subjects.length === 0 ? (
-                      <div className="bg-white p-6 rounded-2xl border border-slate-200 text-sm text-slate-500">
+                      <div className="bg-white p-6 rounded-2xl border border-slate-200 text-base text-slate-500">
                         Aucun cours publié pour le moment.
                       </div>
                     ) : (
@@ -534,13 +541,13 @@ export default function App() {
                           <div
                             key={subj}
                             onClick={() => setSelectedSubject(subj)}
-                            className="cursor-pointer bg-white p-5 rounded-2xl border border-slate-200 hover:border-emerald-500 transition space-y-2"
+                            className="cursor-pointer bg-white p-5 rounded-2xl border border-slate-200 hover:border-emerald-500 transition space-y-2.5"
                           >
-                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
+                            <span className="text-xs font-bold px-3 py-1 rounded-full bg-blue-50 text-blue-700">
                               Matière
                             </span>
-                            <h3 className="font-bold text-slate-900 text-lg">{subj}</h3>
-                            <p className="text-xs font-semibold text-emerald-700">
+                            <h3 className="font-bold text-slate-900 text-xl">{subj}</h3>
+                            <p className="text-sm font-semibold text-emerald-700">
                               {count} {count > 1 ? 'chapitres / fiches' : 'chapitre / fiche'} →
                             </p>
                           </div>
@@ -557,25 +564,25 @@ export default function App() {
         {section === 'audio' && (
           <div className="grid sm:grid-cols-2 gap-4">
             {audios.length === 0 && (
-              <p className="text-sm text-slate-500">Aucune capsule audio publiée pour le moment.</p>
+              <p className="text-base text-slate-500">Aucune capsule audio publiée pour le moment.</p>
             )}
             {audios.map((audio) => (
               <div key={audio.id} className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs sm:text-sm font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-700">
                     {audio.subject}
                   </span>
-                  <span className="text-xs text-slate-400">{audio.duration}</span>
+                  <span className="text-sm text-slate-500">{audio.duration}</span>
                 </div>
-                <h3 className="font-bold text-slate-900">{audio.title}</h3>
+                <h3 className="font-bold text-slate-900 text-lg">{audio.title}</h3>
                 <audio
                   controls
                   src={audio.audio_url}
                   onEnded={() => recordProgress('audio', audio.id)}
-                  className="w-full h-10"
+                  className="w-full h-11"
                 />
                 {audio.transcript && (
-                  <p className="text-xs text-slate-600 whitespace-pre-wrap pt-2 border-t border-slate-100">
+                  <p className="text-sm text-slate-700 whitespace-pre-wrap pt-2 border-t border-slate-100 leading-relaxed">
                     {audio.transcript}
                   </p>
                 )}
@@ -587,23 +594,25 @@ export default function App() {
         {section === 'annales' && (
           <div>
             {selectedAnnale ? (
-              <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 space-y-5">
+              <div className="bg-white rounded-2xl p-5 sm:p-8 border border-slate-200 space-y-5">
                 <button
                   onClick={() => {
                     setSelectedAnnale(null);
                     setShowCorrection(false);
                   }}
-                  className="text-xs font-bold text-emerald-700 hover:underline"
+                  className="text-sm font-bold text-emerald-700 hover:underline py-1"
                 >
                   ← Retour aux annales
                 </button>
                 <div>
-                  <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800">
+                  <span className="text-xs sm:text-sm font-bold px-3 py-1 rounded-full bg-amber-50 text-amber-800">
                     {selectedAnnale.subject} • {selectedAnnale.year} ({selectedAnnale.session})
                   </span>
-                  <h2 className="text-xl font-bold text-slate-900 mt-2">{selectedAnnale.title}</h2>
+                  <h2 className="text-2xl font-bold text-slate-900 mt-2.5 leading-snug">
+                    {selectedAnnale.title}
+                  </h2>
                 </div>
-                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-sm whitespace-pre-wrap">
+                <div className="p-4 sm:p-5 rounded-xl bg-slate-50 border border-slate-200 text-base text-slate-800 whitespace-pre-wrap leading-relaxed">
                   {selectedAnnale.subject_content}
                 </div>
                 <button
@@ -611,12 +620,12 @@ export default function App() {
                     setShowCorrection(!showCorrection);
                     recordProgress('annale', selectedAnnale.id);
                   }}
-                  className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold"
+                  className="w-full sm:w-auto px-5 py-3 rounded-xl bg-slate-900 text-white text-sm sm:text-base font-semibold"
                 >
                   {showCorrection ? 'Masquer le corrigé' : 'Afficher le corrigé détaillé'}
                 </button>
                 {showCorrection && (
-                  <div className="p-5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-sm text-emerald-950 whitespace-pre-wrap">
+                  <div className="p-5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-base text-emerald-950 whitespace-pre-wrap leading-relaxed">
                     {selectedAnnale.correction_content}
                   </div>
                 )}
@@ -629,11 +638,11 @@ export default function App() {
                     onClick={() => setSelectedAnnale(an)}
                     className="cursor-pointer bg-white p-5 rounded-2xl border border-slate-200 hover:border-amber-400 transition space-y-2"
                   >
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800">
+                    <span className="text-xs font-bold px-3 py-1 rounded-full bg-amber-50 text-amber-800">
                       {an.subject} • {an.year}
                     </span>
-                    <h3 className="font-bold text-slate-900">{an.title}</h3>
-                    <p className="text-xs text-slate-500">{an.session}</p>
+                    <h3 className="font-bold text-slate-900 text-lg leading-snug">{an.title}</h3>
+                    <p className="text-sm text-slate-600">{an.session}</p>
                   </div>
                 ))}
               </div>
@@ -657,12 +666,12 @@ export default function App() {
                     onClick={() => setActiveQuiz(q)}
                     className="cursor-pointer bg-white p-5 rounded-2xl border border-slate-200 hover:border-purple-400 transition space-y-2"
                   >
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700">
+                    <span className="text-xs font-bold px-3 py-1 rounded-full bg-purple-50 text-purple-700">
                       {q.subject}
                     </span>
-                    <h3 className="font-bold text-slate-900">{q.title}</h3>
-                    <p className="text-xs text-slate-600">{q.description}</p>
-                    <div className="text-xs font-semibold text-emerald-700 pt-1">
+                    <h3 className="font-bold text-slate-900 text-lg leading-snug">{q.title}</h3>
+                    <p className="text-sm text-slate-600 leading-relaxed">{q.description}</p>
+                    <div className="text-sm font-bold text-emerald-700 pt-1">
                       {q.questions?.length || 0} questions → Lancer
                     </div>
                   </div>
