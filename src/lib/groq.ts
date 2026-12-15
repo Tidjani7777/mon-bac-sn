@@ -1,17 +1,19 @@
 import { UserProfile, QuizQuestion } from '../types';
 
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const GROQ_MODEL = 'llama-3.3-70b-versatile';
+const GROQ_MODEL = 'openai/gpt-oss-120b';
+const GROQ_FALLBACK_MODEL = 'llama-3.1-8b-instant';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
 }
 
-async function callGroq(
+async function requestGroqCompletion(
+  model: string,
   messages: { role: string; content: string }[],
-  temperature = 0.5
-): Promise<string> {
+  temperature: number
+): Promise<{ ok: boolean; status: number; text: string }> {
   const apiKey = import.meta.env.VITE_GROQ_API_KEY;
   if (!apiKey) {
     throw new Error("La clé API Groq (VITE_GROQ_API_KEY) n'est pas configurée.");
@@ -24,19 +26,32 @@ async function callGroq(
       Authorization: `Bearer ${apiKey}`
     },
     body: JSON.stringify({
-      model: GROQ_MODEL,
+      model,
       messages,
       temperature,
       max_tokens: 2048
     })
   });
 
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Erreur Groq (${response.status}) : ${errText}`);
+  const text = await response.text();
+  return { ok: response.ok, status: response.status, text };
+}
+
+async function callGroq(
+  messages: { role: string; content: string }[],
+  temperature = 0.5
+): Promise<string> {
+  let result = await requestGroqCompletion(GROQ_MODEL, messages, temperature);
+
+  if (!result.ok && result.status === 404 && GROQ_MODEL !== GROQ_FALLBACK_MODEL) {
+    result = await requestGroqCompletion(GROQ_FALLBACK_MODEL, messages, temperature);
   }
 
-  const data = await response.json();
+  if (!result.ok) {
+    throw new Error(`Erreur Groq (${result.status}) : ${result.text}`);
+  }
+
+  const data = JSON.parse(result.text);
   return data.choices?.[0]?.message?.content || '';
 }
 
