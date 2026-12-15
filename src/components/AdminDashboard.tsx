@@ -11,7 +11,12 @@ import {
   Layers
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { generateQuizWithAI } from '../lib/groq';
+import {
+  generateQuizWithAI,
+  generateCourseWithAI,
+  generateAnnaleCorrectionWithAI,
+  generateFlashcardsWithAI
+} from '../lib/groq';
 import {
   ALL_SERIES,
   LV1_OPTIONS,
@@ -76,6 +81,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setContent1('');
     setContent2('');
     setTargetLanguage('');
+    setAiTopic('');
+  };
+
+  const handleAICourse = async () => {
+    const topicToUse = aiTopic.trim() || title.trim();
+    if (!topicToUse) {
+      alert('Indique un thème ou un titre pour que l’IA rédige le cours.');
+      return;
+    }
+    setGeneratingAI(true);
+    try {
+      const res = await generateCourseWithAI(
+        subject,
+        topicToUse,
+        selectedSeries.join(', ') || 'Toutes séries'
+      );
+      setTitle(res.title || topicToUse);
+      setExtra1(res.chapter || '');
+      setExtra2(res.summary || '');
+      setContent1(res.content || '');
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Erreur génération IA');
+    } finally {
+      setGeneratingAI(false);
+    }
   };
 
   const handleCreateCourse = async (e: React.FormEvent) => {
@@ -112,13 +142,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     onRefresh();
   };
 
+  const handleAIAnnale = async () => {
+    if (!content1.trim() && !aiTopic.trim() && !title.trim()) {
+      alert('Colle un énoncé de sujet OU indique un thème pour générer un sujet + corrigé.');
+      return;
+    }
+    setGeneratingAI(true);
+    try {
+      const res = await generateAnnaleCorrectionWithAI(
+        subject,
+        selectedSeries.join(', ') || 'Toutes séries',
+        content1,
+        aiTopic.trim() || title.trim()
+      );
+      if (!title.trim() && res.title) setTitle(res.title);
+      if (!content1.trim() && res.subject_content) setContent1(res.subject_content);
+      setContent2(res.correction_content || '');
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Erreur génération IA');
+    } finally {
+      setGeneratingAI(false);
+    }
+  };
+
   const handleCreateAnnale = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     await supabase.from('annales').insert({
       title,
       subject,
-      year: Number(extra1) || 2024,
+      year: Number(extra1) || 2025,
       session: extra2 || '1er Groupe',
       subject_content: content1,
       correction_content: content2,
@@ -128,6 +181,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     resetForm();
     setSaving(false);
     onRefresh();
+  };
+
+  const handleAIFlashcardsBatch = async () => {
+    const topicToUse = aiTopic.trim() || title.trim();
+    if (!topicToUse) {
+      alert('Indique un thème pour générer un paquet de flashcards avec l’IA.');
+      return;
+    }
+    setGeneratingAI(true);
+    try {
+      const cards = await generateFlashcardsWithAI(
+        subject,
+        topicToUse,
+        selectedSeries.join(', ') || 'Toutes séries'
+      );
+      const deckName = title.trim() || `Paquet : ${topicToUse}`;
+      const rows = cards.map((c) => ({
+        deck_title: deckName,
+        subject,
+        front: c.front,
+        back: c.back,
+        series: selectedSeries,
+        target_language: targetLanguage || null
+      }));
+      await supabase.from('flashcards').insert(rows);
+      resetForm();
+      onRefresh();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Erreur génération IA');
+    } finally {
+      setGeneratingAI(false);
+    }
   };
 
   const handleCreateFlashcard = async (e: React.FormEvent) => {
@@ -165,7 +250,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         questions
       });
       resetForm();
-      setAiTopic('');
       onRefresh();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Erreur génération IA');
@@ -243,7 +327,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
           <div className="px-4 py-2 rounded-xl bg-slate-800 border border-slate-700">
             <div className="text-lg font-bold text-amber-400">
-              {courses.length + audios.length + annales.length + quizzes.length}
+              {courses.length + audios.length + annales.length + quizzes.length + flashcards.length}
             </div>
             <div className="text-[11px] text-slate-400">Ressources</div>
           </div>
@@ -252,18 +336,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       <div className="flex flex-wrap gap-2">
         {[
-          { id: 'courses', label: 'Cours', icon: BookOpen },
+          { id: 'courses', label: 'Cours (IA)', icon: BookOpen },
           { id: 'audios', label: 'Mon Bac Audio', icon: Headphones },
-          { id: 'annales', label: 'Annales', icon: FileCheck2 },
+          { id: 'annales', label: 'Annales (IA)', icon: FileCheck2 },
           { id: 'quizzes', label: 'Quiz (IA)', icon: BrainCircuit },
-          { id: 'flashcards', label: 'Flashcards', icon: Layers },
+          { id: 'flashcards', label: 'Flashcards (IA)', icon: Layers },
           { id: 'students', label: 'Élèves inscrits', icon: Users }
         ].map((item) => {
           const Icon = item.icon;
           return (
             <button
               key={item.id}
-              onClick={() => setTab(item.id as AdminTab)}
+              onClick={() => {
+                setTab(item.id as AdminTab);
+                resetForm();
+              }}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition ${
                 tab === item.id
                   ? 'bg-emerald-600 text-white shadow-sm'
@@ -281,8 +368,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="grid lg:grid-cols-2 gap-6">
           <form onSubmit={handleCreateCourse} className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
             <h3 className="font-bold text-slate-900 flex items-center gap-2">
-              <Plus className="w-4 h-4 text-emerald-600" /> Ajouter un nouveau cours
+              <Plus className="w-4 h-4 text-emerald-600" /> Ajouter une fiche de cours
             </h3>
+
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+              <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-emerald-600" /> Assistant IA : Rédiger la fiche automatiquement
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={aiTopic}
+                  onChange={(e) => setAiTopic(e.target.value)}
+                  placeholder="Thème du cours (ex: La conscience et l'inconscient)"
+                  className="flex-1 px-3 py-2 rounded-lg border border-emerald-300 text-xs bg-white"
+                />
+                <button
+                  type="button"
+                  disabled={generatingAI}
+                  onClick={handleAICourse}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap"
+                >
+                  {generatingAI ? 'Rédaction...' : 'Générer IA'}
+                </button>
+              </div>
+            </div>
+
             <input
               required
               value={title}
@@ -295,7 +405,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 required
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                placeholder="Matière (ex: SVT, Maths)"
+                placeholder="Matière (ex: SVT, Maths, Philo)"
                 className="px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
               />
               <input
@@ -313,10 +423,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             />
             <textarea
               required
-              rows={5}
+              rows={6}
               value={content1}
               onChange={(e) => setContent1(e.target.value)}
-              placeholder="Contenu détaillé du cours..."
+              placeholder="Contenu détaillé de la fiche de cours..."
               className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
             />
             <SeriesAndLangSelector />
@@ -330,7 +440,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
             <h3 className="font-bold text-slate-900">Cours publiés ({courses.length})</h3>
-            <div className="space-y-2 max-h-[500px] overflow-y-auto">
+            <div className="space-y-2 max-h-[550px] overflow-y-auto">
               {courses.map((c) => (
                 <div key={c.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between">
                   <div>
@@ -380,7 +490,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               type="url"
               value={extra2}
               onChange={(e) => setExtra2(e.target.value)}
-              placeholder="URL du fichier MP3 / Audio (Supabase Storage ou lien direct)"
+              placeholder="URL du fichier MP3 / Audio"
               className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
             />
             <textarea
@@ -417,11 +527,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="grid lg:grid-cols-2 gap-6">
           <form onSubmit={handleCreateAnnale} className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
             <h3 className="font-bold text-slate-900">Ajouter une Annale & Corrigé</h3>
+
+            <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2.5">
+              <div className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-amber-600" /> Assistant IA : Générer le corrigé (ou sujet + corrigé)
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={aiTopic}
+                  onChange={(e) => setAiTopic(e.target.value)}
+                  placeholder="Thème (si tu veux que l'IA crée aussi le sujet)"
+                  className="flex-1 px-3 py-2 rounded-lg border border-amber-300 text-xs bg-white"
+                />
+                <button
+                  type="button"
+                  disabled={generatingAI}
+                  onClick={handleAIAnnale}
+                  className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold whitespace-nowrap"
+                >
+                  {generatingAI ? 'Génération...' : 'Corriger / Créer IA'}
+                </button>
+              </div>
+            </div>
+
             <input
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Titre (ex: Bac Sénégal Mathématiques 2024)"
+              placeholder="Titre (ex: Bac Sénégal Philosophie 2024)"
               className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
             />
             <div className="grid grid-cols-3 gap-2">
@@ -436,7 +569,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 type="number"
                 value={extra1}
                 onChange={(e) => setExtra1(e.target.value)}
-                placeholder="Année (2024)"
+                placeholder="Année (2025)"
                 className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
               />
               <input
@@ -451,12 +584,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               rows={4}
               value={content1}
               onChange={(e) => setContent1(e.target.value)}
-              placeholder="Énoncé du sujet..."
+              placeholder="Énoncé du sujet (colle le sujet ici puis clique sur Corriger / Créer IA)..."
               className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
             />
             <textarea
               required
-              rows={4}
+              rows={5}
               value={content2}
               onChange={(e) => setContent2(e.target.value)}
               placeholder="Corrigé détaillé..."
@@ -508,7 +641,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               required
               value={aiTopic}
               onChange={(e) => setAiTopic(e.target.value)}
-              placeholder="Thème précis (ex: La décolonisation en Afrique, Les nombres complexes)"
+              placeholder="Thème précis (ex: La décolonisation en Afrique)"
               className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
             />
             <SeriesAndLangSelector />
@@ -541,13 +674,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {tab === 'flashcards' && (
         <div className="grid lg:grid-cols-2 gap-6">
           <form onSubmit={handleCreateFlashcard} className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
-            <h3 className="font-bold text-slate-900">Ajouter une Flashcard</h3>
+            <h3 className="font-bold text-slate-900">Ajouter des Flashcards</h3>
+
+            <div className="p-3.5 rounded-xl bg-rose-50/80 border border-rose-200 space-y-2.5">
+              <div className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-rose-600" /> Assistant IA : Générer et publier 6 flashcards d&apos;un coup
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={aiTopic}
+                  onChange={(e) => setAiTopic(e.target.value)}
+                  placeholder="Thème (ex: Dates clés de la Guerre Froide)"
+                  className="flex-1 px-3 py-2 rounded-lg border border-rose-300 text-xs bg-white"
+                />
+                <button
+                  type="button"
+                  disabled={generatingAI}
+                  onClick={handleAIFlashcardsBatch}
+                  className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold whitespace-nowrap"
+                >
+                  {generatingAI ? 'Création...' : 'Créer 6 cartes IA'}
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <input
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Paquet (ex: Définitions Philo)"
+                placeholder="Nom du paquet (ex: Définitions Philo)"
                 className="px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
               />
               <input
@@ -576,23 +732,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             />
             <SeriesAndLangSelector />
             <button disabled={saving} className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold">
-              Ajouter la Flashcard
+              Ajouter cette carte manuellement
             </button>
           </form>
 
           <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
             <h3 className="font-bold text-slate-900">Flashcards ({flashcards.length})</h3>
-            {flashcards.map((f) => (
-              <div key={f.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-sm">{f.front}</div>
-                  <div className="text-xs text-slate-500">{f.subject} • {f.deck_title}</div>
+            <div className="space-y-2 max-h-[550px] overflow-y-auto">
+              {flashcards.map((f) => (
+                <div key={f.id} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between">
+                  <div>
+                    <div className="font-bold text-sm">{f.front}</div>
+                    <div className="text-xs text-slate-500">{f.subject} • {f.deck_title}</div>
+                  </div>
+                  <button onClick={() => handleDelete('flashcards', f.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
-                <button onClick={() => handleDelete('flashcards', f.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       )}
