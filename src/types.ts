@@ -2,6 +2,34 @@ export type Serie = 'S1' | 'S2' | 'S3' | 'L1' | 'L2' | "L'1" | 'G' | 'T';
 
 export type UserRole = 'student' | 'admin';
 
+export type LV1 = 'Anglais' | 'Espagnol' | 'Allemand' | 'Arabe' | 'Portugais' | 'Italien' | 'Russe';
+
+export type LV2 = 'Espagnol' | 'Allemand' | 'Arabe' | 'Portugais' | 'Italien' | 'Russe' | 'Anglais';
+
+export const ALL_SERIES: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
+
+export const LITERARY_SERIES: Serie[] = ['L1', 'L2', "L'1"];
+
+export const LV1_OPTIONS: LV1[] = [
+  'Anglais',
+  'Espagnol',
+  'Allemand',
+  'Arabe',
+  'Portugais',
+  'Italien',
+  'Russe'
+];
+
+export const LV2_OPTIONS: LV2[] = [
+  'Espagnol',
+  'Allemand',
+  'Arabe',
+  'Portugais',
+  'Italien',
+  'Russe',
+  'Anglais'
+];
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -65,16 +93,18 @@ export interface Quiz {
   created_at?: string;
 }
 
-export interface FlashcardItem {
+export interface Flashcard {
   front: string;
   back: string;
 }
+
+export type FlashcardItem = Flashcard;
 
 export interface FlashcardDeck {
   id: string;
   title: string;
   subject: string;
   serie: Serie;
-  cards: FlashcardItem[];
+  cards: Flashcard[];
   created_at?: string;
 }
