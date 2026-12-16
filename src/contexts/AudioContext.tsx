@@ -93,7 +93,6 @@ export function AudioProvider({
   const lastSavedSecRef = useRef<number>(0);
   const listenedAccumulatorRef = useRef<number>(0);
   const lastTickRef = useRef<number>(0);
-  const signedUrlCacheRef = useRef>(new Map());
 
   useEffect(() => {
     currentTrackRef.current = currentTrack;
@@ -103,38 +102,24 @@ export function AudioProvider({
     queueRef.current = queue;
   }, [queue]);
 
-  const resolveStreamUrl = useCallback(
-    async (track: AudioTrack, forceRefresh = false): Promise<string> => {
-      if (track.audioPath) {
-        const cached = signedUrlCacheRef.current.get(track.audioPath);
-        const now = Date.now();
-        if (!forceRefresh && cached && cached.expiresAt > now + 60_000) {
-          return cached.url;
-        }
+  const resolveStreamUrl = useCallback(async (track: AudioTrack): Promise<string> => {
+    if (track.audioPath) {
+      const { data, error: signErr } = await supabase.storage
+        .from('audios')
+        .createSignedUrl(track.audioPath, 21600);
 
-        const { data, error: signErr } = await supabase.storage
-          .from('audios')
-          .createSignedUrl(track.audioPath, 21600);
-
-        if (signErr || !data?.signedUrl) {
-          throw new Error(signErr?.message || 'Impossible de générer le lien audio sécurisé.');
-        }
-
-        signedUrlCacheRef.current.set(track.audioPath, {
-          url: data.signedUrl,
-          expiresAt: now + 21_600_000
-        });
-        return data.signedUrl;
+      if (signErr || !data?.signedUrl) {
+        throw new Error(signErr?.message || 'Impossible de générer le lien audio sécurisé.');
       }
+      return data.signedUrl;
+    }
 
-      if (track.audioUrl) {
-        return track.audioUrl;
-      }
+    if (track.audioUrl) {
+      return track.audioUrl;
+    }
 
-      throw new Error('Aucune source audio disponible pour cette capsule.');
-    },
-    []
-  );
+    throw new Error('Aucune source audio disponible pour cette capsule.');
+  }, []);
 
   const persistProgress = useCallback(
     async (completed = false) => {
@@ -169,23 +154,6 @@ export function AudioProvider({
     [profile?.id]
   );
 
-  const syncMediaSessionPosition = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    const dur = audio.duration;
-    if (!Number.isFinite(dur) || dur <= 0) return;
-    const pos = Math.max(0, Math.min(dur, audio.currentTime || 0));
-    try {
-      navigator.mediaSession.setPositionState({
-        duration: dur,
-        playbackRate: audio.playbackRate || 1,
-        position: pos
-      });
-    } catch {
-      // Ignorer si non supporté
-    }
-  }, []);
-
   const playTrack = useCallback(
     async (track: AudioTrack, newQueue?: AudioTrack[], startAtSeconds?: number) => {
       const audio = audioRef.current;
@@ -193,7 +161,6 @@ export function AudioProvider({
 
       setError(null);
       setIsLoading(true);
-
       await persistProgress(false);
 
       if (newQueue && newQueue.length > 0) {
@@ -208,41 +175,17 @@ export function AudioProvider({
       lastTickRef.current = Date.now();
 
       try {
-        const url = await resolveStreamUrl(track, false);
+        const url = await resolveStreamUrl(track);
         audio.src = url;
         audio.playbackRate = playbackRate;
         audio.load();
 
         if (typeof startAtSeconds === 'number' && startAtSeconds > 0) {
-          await new Promise<void>((resolve) => {
-            const onLoaded = () => {
-              audio.removeEventListener('loadedmetadata', onLoaded);
-              if (Number.isFinite(audio.duration) && startAtSeconds < audio.duration) {
-                audio.currentTime = startAtSeconds;
-              }
-              resolve();
-            };
-            audio.addEventListener('loadedmetadata', onLoaded);
-          });
+          audio.currentTime = startAtSeconds;
         }
 
         await audio.play();
         setIsPlaying(true);
-
-        if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-          navigator.mediaSession.metadata = new MediaMetadata({
-            title: track.title,
-            artist: `MonBac Sénégal • ${track.subject}`,
-            album: track.chapter || 'Mon Bac Audio',
-            artwork: track.coverUrl
-              ? [
-                  { src: track.coverUrl, sizes: '192x192', type: 'image/png' },
-                  { src: track.coverUrl, sizes: '512x512', type: 'image/png' }
-                ]
-              : []
-          });
-          navigator.mediaSession.playbackState = 'playing';
-        }
       } catch (err) {
         setIsPlaying(false);
         setError(err instanceof Error ? err.message : 'Erreur de lecture audio.');
@@ -273,21 +216,13 @@ export function AudioProvider({
     }
   }, [persistProgress]);
 
-  const seekTo = useCallback(
-    (seconds: number) => {
-      const audio = audioRef.current;
-      if (!audio) return;
-      const maxDur =
-        Number.isFinite(audio.duration) && audio.duration > 0
-          ? audio.duration
-          : currentTrackRef.current?.durationSeconds || 0;
-      const clamped = Math.max(0, maxDur > 0 ? Math.min(maxDur, seconds) : Math.max(0, seconds));
-      audio.currentTime = clamped;
-      setCurrentTime(clamped);
-      syncMediaSessionPosition();
-    },
-    [syncMediaSessionPosition]
-  );
+  const seekTo = useCallback((seconds: number) => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const clamped = Math.max(0, seconds);
+    audio.currentTime = clamped;
+    setCurrentTime(clamped);
+  }, []);
 
   const skipBy = useCallback(
     (deltaSeconds: number) => {
@@ -298,16 +233,12 @@ export function AudioProvider({
     [seekTo]
   );
 
-  const setPlaybackRate = useCallback(
-    (rate: number) => {
-      setPlaybackRateState(rate);
-      if (audioRef.current) {
-        audioRef.current.playbackRate = rate;
-      }
-      syncMediaSessionPosition();
-    },
-    [syncMediaSessionPosition]
-  );
+  const setPlaybackRate = useCallback((rate: number) => {
+    setPlaybackRateState(rate);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = rate;
+    }
+  }, []);
 
   const playNext = useCallback(async () => {
     const track = currentTrackRef.current;
@@ -316,14 +247,9 @@ export function AudioProvider({
 
     const idx = list.findIndex((t) => t.id === track.id);
     const nextTrack = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
-    if (!nextTrack) {
-      setIsPlaying(false);
-      return;
-    }
-
-    try {
+    if (nextTrack) {
       await playTrack(nextTrack, list, 0);
-    } catch {
+    } else {
       setIsPlaying(false);
     }
   }, [playTrack]);
@@ -360,138 +286,48 @@ export function AudioProvider({
     setExpanded(false);
     setCurrentTime(0);
     setDuration(0);
-    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = 'none';
-    }
   }, []);
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
 
-    const handleTimeUpdate = () => {
+    const onTimeUpdate = () => {
       const now = Date.now();
       if (!audio.paused && lastTickRef.current > 0) {
-        const elapsedSec = (now - lastTickRef.current) / 1000;
-        if (elapsedSec > 0 && elapsedSec < 5) {
-          listenedAccumulatorRef.current += elapsedSec;
+        const dt = (now - lastTickRef.current) / 1000;
+        if (dt > 0 && dt < 5) {
+          listenedAccumulatorRef.current += dt;
         }
       }
       lastTickRef.current = now;
       setCurrentTime(audio.currentTime || 0);
     };
 
-    const handleLoadedMetadata = () => {
+    const onLoadedMetadata = () => {
       const dur =
         Number.isFinite(audio.duration) && audio.duration > 0
           ? audio.duration
           : currentTrackRef.current?.durationSeconds || 0;
       setDuration(dur);
-      syncMediaSessionPosition();
     };
 
-    const handlePlay = () => {
-      lastTickRef.current = Date.now();
-      setIsPlaying(true);
-      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-        navigator.mediaSession.playbackState = 'playing';
-      }
-      syncMediaSessionPosition();
-    };
-
-    const handlePause = () => {
-      setIsPlaying(false);
-      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-        navigator.mediaSession.playbackState = 'paused';
-      }
-      syncMediaSessionPosition();
-      persistProgress(false);
-    };
-
-    const handleEnded = async () => {
+    const onEnded = async () => {
       setIsPlaying(false);
       await persistProgress(true);
       await playNext();
     };
 
-    const handleError = async () => {
-      const track = currentTrackRef.current;
-      if (track?.audioPath) {
-        const resumeAt = audio.currentTime || 0;
-        try {
-          const freshUrl = await resolveStreamUrl(track, true);
-          audio.src = freshUrl;
-          audio.load();
-          audio.currentTime = resumeAt;
-          await audio.play();
-          setIsPlaying(true);
-          return;
-        } catch {
-          // Afficher l'erreur ci-dessous
-        }
-      }
-      setIsPlaying(false);
-      setError('Interruption du flux audio. Vérifie ta connexion puis réessaie.');
-    };
-
-    audio.addEventListener('timeupdate', handleTimeUpdate);
-    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
-    audio.addEventListener('play', handlePlay);
-    audio.addEventListener('pause', handlePause);
-    audio.addEventListener('ended', handleEnded);
-    audio.addEventListener('error', handleError);
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('loadedmetadata', onLoadedMetadata);
+    audio.addEventListener('ended', onEnded);
 
     return () => {
-      audio.removeEventListener('timeupdate', handleTimeUpdate);
-      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      audio.removeEventListener('play', handlePlay);
-      audio.removeEventListener('pause', handlePause);
-      audio.removeEventListener('ended', handleEnded);
-      audio.removeEventListener('error', handleError);
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+      audio.removeEventListener('ended', onEnded);
     };
-  }, [persistProgress, playNext, resolveStreamUrl, syncMediaSessionPosition]);
-
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      if (audioRef.current && !audioRef.current.paused) {
-        persistProgress(false);
-      }
-    }, 10_000);
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        persistProgress(false);
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [persistProgress]);
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-
-    const actions: [MediaSessionAction, MediaSessionActionHandler | null][] = [
-      ['play', () => { togglePlayPause(); }],
-      ['pause', () => { togglePlayPause(); }],
-      ['seekbackward', (d) => { skipBy(-(d.seekOffset || 15)); }],
-      ['seekforward', (d) => { skipBy(d.seekOffset || 15); }],
-      ['seekto', (d) => { if (typeof d.seekTime === 'number') seekTo(d.seekTime); }],
-      ['previoustrack', () => { playPrevious(); }],
-      ['nexttrack', () => { playNext(); }]
-    ];
-
-    for (const [action, handler] of actions) {
-      try {
-        navigator.mediaSession.setActionHandler(action, handler);
-      } catch {
-        // Ignorer si non supporté
-      }
-    }
-  }, [playNext, playPrevious, seekTo, skipBy, togglePlayPause]);
+  }, [persistProgress, playNext]);
 
   return (
     <AudioStateContext.Provider
