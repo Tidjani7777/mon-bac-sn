@@ -2,56 +2,90 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Mode clair global pour MonBac Sénégal */
+/* =========================================================
+   MODE CLAIR SENIOR — Contraste élevé, surfaces nettes
+   ========================================================= */
 html.light body {
   background-color: #f8fafc;
   color: #0f172a;
 }
 
-html.light .bg-slate-950,
-html.light .bg-slate-950\/95,
-html.light .bg-slate-950\/90,
-html.light .bg-slate-950\/80,
-html.light .bg-slate-950\/70,
-html.light .bg-slate-950\/60 {
-  background-color: #f1f5f9 !important;
+/* Surfaces principales (y compris toutes les variantes d'opacité /75, /85, /95) */
+html.light [class*="bg-slate-950"] {
+  background-color: #f8fafc !important;
 }
 
-html.light .bg-slate-900,
-html.light .bg-slate-900\/95,
-html.light .bg-slate-900\/90,
-html.light .bg-slate-900\/80,
-html.light .bg-slate-900\/70,
-html.light .bg-slate-900\/60 {
+html.light [class*="bg-slate-900"] {
   background-color: #ffffff !important;
 }
 
-html.light .bg-slate-800,
-html.light .bg-slate-800\/80,
-html.light .bg-slate-800\/70 {
-  background-color: #e2e8f0 !important;
+html.light [class*="bg-slate-800"] {
+  background-color: #f1f5f9 !important;
 }
 
-html.light .border-slate-800,
-html.light .border-slate-800\/70,
-html.light .border-slate-700,
-html.light .border-slate-700\/70 {
-  border-color: #cbd5e1 !important;
+/* Dégradés de cartes (ex: carte Tania IA) */
+html.light [class*="from-emerald-950"],
+html.light [class*="via-slate-900"],
+html.light [class*="to-slate-900"] {
+  --tw-gradient-from: #ecfdf5 var(--tw-gradient-from-position) !important;
+  --tw-gradient-via: #ffffff var(--tw-gradient-via-position) !important;
+  --tw-gradient-to: #ffffff var(--tw-gradient-to-position) !important;
+  background-image: linear-gradient(to bottom right, #ecfdf5, #ffffff) !important;
 }
 
-html.light .text-white:not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-red-600) {
+/* Surfaces émeraude légères (badges, encarts IA, onglet mobile actif) */
+html.light [class*="bg-emerald-950"] {
+  background-color: #ecfdf5 !important;
+}
+
+/* Bordures douces mais bien définies */
+html.light [class*="border-slate-800"],
+html.light [class*="border-slate-700"] {
+  border-color: #e2e8f0 !important;
+}
+
+html.light [class*="border-emerald-700"],
+html.light [class*="border-emerald-800"] {
+  border-color: #a7f3d0 !important;
+}
+
+/* Ombres légères sur les cartes blanches en mode clair */
+html.light article,
+html.light .rounded-2xl {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+/* Hiérarchie typographique lisible */
+html.light .text-white:not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-red-600):not(.bg-emerald-700\/80) {
   color: #0f172a !important;
 }
 
-html.light .text-slate-200,
-html.light .text-slate-300 {
+html.light .bg-emerald-600,
+html.light .bg-emerald-600 *,
+html.light .bg-emerald-700\/80 {
+  color: #ffffff !important;
+}
+
+html.light .text-slate-100,
+html.light .text-slate-200 {
   color: #1e293b !important;
 }
 
-html.light .text-slate-400 {
-  color: #475569 !important;
+html.light .text-slate-300 {
+  color: #334155 !important;
 }
 
+html.light .text-slate-400,
+html.light .text-slate-500 {
+  color: #64748b !important;
+}
+
+html.light .text-emerald-300,
+html.light .text-emerald-400 {
+  color: #047857 !important;
+}
+
+/* Champs de saisie & sélecteurs */
 html.light input,
 html.light textarea,
 html.light select {
@@ -60,22 +94,18 @@ html.light select {
   border-color: #cbd5e1 !important;
 }
 
-html.light .bg-emerald-950\/30,
-html.light .bg-emerald-950\/60 {
-  background-color: #ecfdf5 !important;
-  border-color: #6ee7b7 !important;
+html.light input::placeholder,
+html.light textarea::placeholder {
+  color: #94a3b8 !important;
 }
 
-html.light .text-emerald-300,
-html.light .text-emerald-200 {
-  color: #065f46 !important;
-}
-
-html.light .bg-red-950\/60 {
+/* Alertes et erreurs */
+html.light [class*="bg-red-950"] {
   background-color: #fef2f2 !important;
-  border-color: #fca5a5 !important;
+  border-color: #fecaca !important;
 }
 
-html.light .text-red-200 {
-  color: #991b1b !important;
+html.light .text-red-200,
+html.light .text-red-400 {
+  color: #b91c1c !important;
 }
