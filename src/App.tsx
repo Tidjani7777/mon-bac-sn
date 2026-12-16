@@ -31,6 +31,7 @@ import type {
 } from './types';
 import { TaniaChat } from './components/TaniaChat';
 import { AdminDashboard } from './components/AdminDashboard';
+import { ThemeToggle } from './components/ThemeToggle';
 import { AudioProvider } from './contexts/AudioContext';
 import { AudioHub } from './components/AudioHub';
 import { MiniAudioPlayer } from './components/MiniAudioPlayer';
@@ -292,6 +293,7 @@ function AuthenticatedAppShell({
               </div>
 
               <div className="flex items-center gap-2">
+                <ThemeToggle />
                 {installPrompt && (
                   <button
                     type="button"
@@ -1178,6 +1180,7 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-2">
+              <ThemeToggle />
               <button
                 type="button"
                 onClick={() => {
