@@ -3,25 +3,23 @@
 @tailwind utilities;
 
 /* =========================================================
-   TYPOGRAPHIE CONFORTABLE (Mobile & Desktop)
+   POLICE & LISIBILITÉ MODERNE (Style Gemini / WhatsApp)
    ========================================================= */
 html {
-  font-size: 15px;
-}
-
-@media (min-width: 640px) {
-  html {
-    font-size: 15.5px;
-  }
+  font-size: 16px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
   font-size: 1rem;
-  line-height: 1.55;
+  line-height: 1.6;
+  letter-spacing: -0.005em;
 }
 
 /* =========================================================
-   MODE CLAIR — Contraste fort et lisibilité garantie
+   MODE CLAIR — Contraste élevé, surfaces nettes et lisibles
    ========================================================= */
 html.light,
 html.light body {
@@ -29,7 +27,6 @@ html.light body {
   color: #0f172a !important;
 }
 
-/* Fond général vs cartes blanches */
 html.light [class*="bg-slate-950"] {
   background-color: #f1f5f9 !important;
 }
@@ -42,7 +39,6 @@ html.light [class*="bg-slate-800"] {
   background-color: #e2e8f0 !important;
 }
 
-/* Dégradés de cartes en mode clair */
 html.light [class*="from-emerald-950"],
 html.light [class*="via-slate-900"],
 html.light [class*="to-slate-900"] {
@@ -53,7 +49,6 @@ html.light [class*="bg-emerald-950"] {
   background-color: #ecfdf5 !important;
 }
 
-/* Bordures visibles */
 html.light [class*="border-slate-800"],
 html.light [class*="border-slate-700"] {
   border-color: #cbd5e1 !important;
@@ -64,9 +59,25 @@ html.light [class*="border-emerald-800"] {
   border-color: #6ee7b7 !important;
 }
 
-/* Tous les textes en mode clair (sauf boutons pleins verts/rouges) */
-html.light body :not(button.bg-emerald-600):not(button.bg-emerald-600 *):not(button.bg-emerald-500):not(button.bg-emerald-500 *):not(button.bg-red-600):not(button.bg-red-600 *) {
-  color: #0f172a;
+/* Textes foncés bien lisibles en mode clair (sauf boutons/bulles vertes pleines) */
+html.light .text-white:not(.bg-emerald-600):not(.bg-emerald-600 *):not(.bg-emerald-700):not(.bg-emerald-700 *):not(.bg-red-600) {
+  color: #0f172a !important;
+}
+
+html.light .bg-emerald-600,
+html.light .bg-emerald-600 *,
+html.light .bg-emerald-700,
+html.light .bg-emerald-700 * {
+  color: #ffffff !important;
+}
+
+html.light .text-slate-100,
+html.light .text-slate-200 {
+  color: #1e293b !important;
+}
+
+html.light .text-slate-300 {
+  color: #334155 !important;
 }
 
 html.light .text-slate-400,
@@ -79,13 +90,65 @@ html.light .text-emerald-400 {
   color: #047857 !important;
 }
 
-/* Champs de saisie & zones de texte */
+/* Fond de discussion style WhatsApp */
+.chat-wallpaper-dark {
+  background-color: #0b141a;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 0);
+  background-size: 20px 20px;
+}
+
+html.light .chat-wallpaper-dark {
+  background-color: #efeae2 !important;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.06) 1px, transparent 0) !important;
+  background-size: 20px 20px !important;
+}
+
+/* Bulle de l'élève (droite, vert WhatsApp) */
+.chat-bubble-user {
+  background-color: #005c4b;
+  color: #ffffff !important;
+}
+
+.chat-bubble-user * {
+  color: #ffffff !important;
+}
+
+html.light .chat-bubble-user {
+  background-color: #d9fdd3 !important;
+  color: #111b21 !important;
+}
+
+html.light .chat-bubble-user * {
+  color: #111b21 !important;
+}
+
+/* Bulle de Tania IA (gauche) */
+.chat-bubble-assistant {
+  background-color: #1f2c34;
+  color: #e9edef;
+}
+
+html.light .chat-bubble-assistant {
+  background-color: #ffffff !important;
+  color: #111b21 !important;
+}
+
+html.light .chat-bubble-assistant * {
+  color: #111b21 !important;
+}
+
+html.light .chat-bubble-assistant .text-emerald-400,
+html.light .chat-bubble-assistant .text-emerald-300 {
+  color: #008069 !important;
+}
+
+/* Champs de saisie & sélecteurs */
 html.light input,
 html.light textarea,
 html.light select {
   background-color: #ffffff !important;
   color: #0f172a !important;
-  border-color: #94a3b8 !important;
+  border-color: #cbd5e1 !important;
   font-size: 1rem !important;
 }
 
@@ -95,7 +158,6 @@ html.light textarea::placeholder {
   opacity: 1;
 }
 
-/* Messages d'erreur */
 html.light [class*="bg-red-950"] {
   background-color: #fef2f2 !important;
   border-color: #fca5a5 !important;
