@@ -12,7 +12,12 @@ import {
   LogOut,
   Download,
   RefreshCw,
-  Save
+  Save,
+  GraduationCap,
+  ArrowRight,
+  ChevronRight,
+  CheckCircle2,
+  X
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import type {
@@ -40,6 +45,17 @@ type SectionId =
 
 const SERIES_LIST: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
 
+const KEY_SUBJECTS_BY_SERIE: Record<Serie, string[]> = {
+  S1: ['Mathématiques', 'Physique-Chimie', 'SVT'],
+  S2: ['Mathématiques', 'Physique-Chimie', 'SVT'],
+  S3: ['Mathématiques', 'Physique-Chimie', 'Sciences de l’Ingénieur'],
+  L1: ['Philosophie', 'Français', 'Histoire-Géographie'],
+  L2: ['Philosophie', 'Français', 'Histoire-Géographie'],
+  "L'1": ['Philosophie', 'Français', 'Langues Vivantes'],
+  G: ['Économie', 'Gestion / Comptabilité', 'Mathématiques'],
+  T: ['Mathématiques', 'Physique-Chimie', 'Technologie']
+};
+
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -57,10 +73,12 @@ export function App() {
 
   const [section, setSection] = useState<SectionId>('dashboard');
   const [selectedSerie, setSelectedSerie] = useState<Serie>('S1');
+  const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
-  // Formulaire d'authentification / inscription
+  // Page d'accueil & authentification (quand déconnecté)
+  const [showAuthCard, setShowAuthCard] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -95,7 +113,7 @@ export function App() {
     setLoading(true);
     try {
       const [coursesRes, audiosRes, annalesRes, quizzesRes, decksRes] = await Promise.all([
-        supabase.from('courses').select('*').order('chapter_order', { ascending: true }),
+        supabase.from('courses').select('*').order('created_at', { ascending: false }),
         supabase.from('audios').select('*').order('created_at', { ascending: false }),
         supabase.from('annales').select('*').order('year', { ascending: false }),
         supabase.from('quizzes').select('*').order('created_at', { ascending: false }),
@@ -151,6 +169,7 @@ export function App() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const uid = session?.user?.id ?? null;
       setSessionUserId(uid);
+      if (uid) setShowAuthCard(false);
       fetchAllData(uid);
     });
 
@@ -231,6 +250,7 @@ export function App() {
   const handleSignOut = async () => {
     await supabase.auth.signOut();
     setSection('dashboard');
+    setShowAuthCard(false);
   };
 
   const handleInstallClick = async () => {
@@ -241,8 +261,14 @@ export function App() {
   };
 
   const filteredCourses = useMemo(
-    () => courses.filter((c) => c.serie === selectedSerie),
-    [courses, selectedSerie]
+    () =>
+      courses.filter(
+        (c) =>
+          c.serie === selectedSerie &&
+          (!selectedSubjectFilter ||
+            c.subject.toLowerCase().includes(selectedSubjectFilter.toLowerCase()))
+      ),
+    [courses, selectedSerie, selectedSubjectFilter]
   );
   const filteredAudios = useMemo(
     () => audios.filter((a) => a.serie === selectedSerie),
@@ -261,7 +287,28 @@ export function App() {
     [flashcards, selectedSerie]
   );
 
-  const navItems: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  // Navigation mobile épurée : 4 entrées principales sans coupure latérale (+ Admin si admin)
+  const mobileNavItems: {
+    id: SectionId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'dashboard', label: 'Accueil', icon: LayoutDashboard },
+    { id: 'courses', label: 'Réviser', icon: BookOpen },
+    { id: 'tania', label: 'Tania', icon: Sparkles },
+    { id: 'account', label: 'Compte', icon: User }
+  ];
+
+  if (profile?.role === 'admin') {
+    mobileNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
+  }
+
+  // Navigation desktop complète
+  const desktopNavItems: {
+    id: SectionId;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
     { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
     { id: 'courses', label: 'Cours', icon: BookOpen },
     { id: 'audios', label: 'Mon Bac Audio', icon: Headphones },
@@ -273,165 +320,364 @@ export function App() {
   ];
 
   if (profile?.role === 'admin') {
-    navItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
+    desktopNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
   }
 
+  // Page d'accueil dédiée quand l'utilisateur est déconnecté
   if (!loading && !sessionUserId) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-2xl">
-          <div className="text-center space-y-1">
-            <h1 className="text-2xl font-bold text-white">MonBac Sénégal</h1>
-            <p className="text-xs text-slate-400">
-              Prépare ton Baccalauréat série par série avec cours, annales, quiz et Tania IA.
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between">
+        <header className="sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/80">
+          <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                <GraduationCap className="w-5 h-5" />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-white text-base tracking-tight">MonBac</span>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-700/50 text-xs font-medium">
+                  Sénégal
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthError(null);
+                  setShowAuthCard(true);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium transition"
+              >
+                Se connecter
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signup');
+                  setAuthError(null);
+                  setShowAuthCard(true);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
+              >
+                Commencer
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="max-w-5xl w-full mx-auto px-4 py-8 sm:py-12 space-y-8 flex-1">
+          <section className="space-y-4">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-700/40 text-emerald-300 text-xs font-medium">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Tania IA • Tutrice Baccalauréat 24h/24</span>
+            </div>
+
+            <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-tight max-w-2xl">
+              Réussis ton Baccalauréat au Sénégal, série par série.
+            </h1>
+
+            <p className="text-sm sm:text-base text-slate-400 max-w-xl leading-relaxed">
+              Cours structurés, annales corrigées, quiz interactifs, leçons audio et{' '}
+              <strong className="text-slate-200 font-semibold">Tania</strong> pour t’expliquer
+              chaque exercice étape par étape — même à partir d’une photo de ton cahier.
             </p>
-          </div>
+          </section>
 
-          <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('login');
-                setAuthError(null);
-              }}
-              className={`py-2 rounded-lg text-xs font-medium transition ${
-                authMode === 'login' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Connexion
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('signup');
-                setAuthError(null);
-              }}
-              className={`py-2 rounded-lg text-xs font-medium transition ${
-                authMode === 'signup' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Inscription
-            </button>
-          </div>
-
-          <form onSubmit={handleAuthSubmit} className="space-y-3">
-            {authMode === 'signup' && (
-              <>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Prénom</label>
-                    <input
-                      type="text"
-                      value={firstName}
-                      onChange={(e) => setFirstName(e.target.value)}
-                      required
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Nom</label>
-                    <input
-                      type="text"
-                      value={lastName}
-                      onChange={(e) => setLastName(e.target.value)}
-                      required
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Téléphone</label>
-                    <input
-                      type="tel"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="77 000 00 00"
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Série</label>
-                    <select
-                      value={signupSerie}
-                      onChange={(e) => setSignupSerie(e.target.value as Serie)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                    >
-                      {SERIES_LIST.map((s) => (
-                        <option key={s} value={s}>
-                          Série {s}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </>
-            )}
-
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Adresse e-mail</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-              />
+          {/* Sélecteur de série */}
+          <section className="space-y-2.5">
+            <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+              Choisis ta série
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {SERIES_LIST.map((s) => {
+                const active = selectedSerie === s;
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSerie(s);
+                      setSignupSerie(s);
+                    }}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
+                      active
+                        ? 'bg-emerald-600 border-emerald-500 text-white shadow-lg shadow-emerald-950/60'
+                        : 'bg-slate-900/80 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    Série {s}
+                  </button>
+                );
+              })}
             </div>
+          </section>
 
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Mot de passe</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-              />
+          {/* Aperçu des modules */}
+          <section className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+            <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 space-y-1.5">
+              <BookOpen className="w-5 h-5 text-emerald-400" />
+              <h2 className="font-semibold text-white text-sm">Cours & Résumés</h2>
+              <p className="text-xs text-slate-400">Chapitres clairs pour Série {selectedSerie}</p>
             </div>
+            <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 space-y-1.5">
+              <FileCheck2 className="w-5 h-5 text-emerald-400" />
+              <h2 className="font-semibold text-white text-sm">Annales Corrigées</h2>
+              <p className="text-xs text-slate-400">Sujets & corrigés détaillés</p>
+            </div>
+            <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 space-y-1.5">
+              <BrainCircuit className="w-5 h-5 text-emerald-400" />
+              <h2 className="font-semibold text-white text-sm">Quiz & Flashcards</h2>
+              <p className="text-xs text-slate-400">Entraînement rapide & mémorisation</p>
+            </div>
+            <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 space-y-1.5">
+              <Headphones className="w-5 h-5 text-emerald-400" />
+              <h2 className="font-semibold text-white text-sm">Mon Bac Audio</h2>
+              <p className="text-xs text-slate-400">Révise en déplacement</p>
+            </div>
+          </section>
 
-            {authError && (
-              <p className="text-xs text-red-400 bg-red-950/50 border border-red-800/60 rounded-xl p-2.5">
-                {authError}
+          {/* CTA principaux */}
+          <section className="bg-gradient-to-br from-emerald-950/60 via-slate-900 to-slate-900 border border-emerald-800/40 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-emerald-300 text-xs font-medium">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Accès élève personnalisé • Série {selectedSerie}</span>
+              </div>
+              <p className="text-sm text-slate-300">
+                Connecte-toi ou crée ton compte gratuitement pour discuter avec Tania et suivre tes
+                révisions.
               </p>
-            )}
+            </div>
 
-            <button
-              type="submit"
-              disabled={authBusy}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium text-sm transition"
-            >
-              {authBusy ? 'Chargement...' : authMode === 'login' ? 'Se connecter' : 'Créer mon compte'}
-            </button>
-          </form>
-        </div>
+            <div className="flex flex-col sm:flex-row gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signup');
+                  setAuthError(null);
+                  setShowAuthCard(true);
+                }}
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition"
+              >
+                <span>Créer un compte</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthError(null);
+                  setShowAuthCard(true);
+                }}
+                className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-700 text-slate-200 font-medium text-sm transition"
+              >
+                Se connecter
+              </button>
+            </div>
+          </section>
+        </main>
+
+        <footer className="border-t border-slate-900 py-4 px-4 text-center text-xs text-slate-500">
+          MonBac Sénégal • Préparation au Baccalauréat
+        </footer>
+
+        {/* Modale / Carte Connexion - Inscription */}
+        {showAuthCard && (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-2xl relative">
+              <button
+                type="button"
+                onClick={() => setShowAuthCard(false)}
+                aria-label="Fermer"
+                className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="space-y-1 pr-8">
+                <h2 className="text-xl font-bold text-white">
+                  {authMode === 'login' ? 'Connexion à MonBac' : 'Créer ton compte élève'}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  {authMode === 'login'
+                    ? 'Retrouve tes révisions et ta tutrice Tania IA.'
+                    : `Inscris-toi pour la Série ${signupSerie} et accède à toutes les ressources.`}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('login');
+                    setAuthError(null);
+                  }}
+                  className={`py-2 rounded-lg text-xs font-medium transition ${
+                    authMode === 'login'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Connexion
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('signup');
+                    setAuthError(null);
+                  }}
+                  className={`py-2 rounded-lg text-xs font-medium transition ${
+                    authMode === 'signup'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Inscription
+                </button>
+              </div>
+
+              <form onSubmit={handleAuthSubmit} className="space-y-3">
+                {authMode === 'signup' && (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Prénom</label>
+                        <input
+                          type="text"
+                          value={firstName}
+                          onChange={(e) => setFirstName(e.target.value)}
+                          required
+                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Nom</label>
+                        <input
+                          type="text"
+                          value={lastName}
+                          onChange={(e) => setLastName(e.target.value)}
+                          required
+                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Téléphone</label>
+                        <input
+                          type="tel"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="77 000 00 00"
+                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Série</label>
+                        <select
+                          value={signupSerie}
+                          onChange={(e) => setSignupSerie(e.target.value as Serie)}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                        >
+                          {SERIES_LIST.map((s) => (
+                            <option key={s} value={s}>
+                              Série {s}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Adresse e-mail</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Mot de passe</label>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                  />
+                </div>
+
+                {authError && (
+                  <p className="text-xs text-red-400 bg-red-950/50 border border-red-800/60 rounded-xl p-2.5">
+                    {authError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-sm transition"
+                >
+                  {authBusy
+                    ? 'Chargement...'
+                    : authMode === 'login'
+                      ? 'Se connecter'
+                      : 'Créer mon compte'}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
 
+  const isMobileChatView = section === 'tania';
+  const keySubjects = KEY_SUBJECTS_BY_SERIE[selectedSerie] || [
+    'Mathématiques',
+    'Physique-Chimie',
+    'SVT'
+  ];
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 pb-20 sm:pb-8">
-      <header className="sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800">
+    <div
+      className={`min-h-screen bg-slate-950 text-slate-100 ${
+        isMobileChatView ? 'pb-0 sm:pb-8' : 'pb-20 sm:pb-8'
+      }`}
+    >
+      {/* Masquer l'en-tête principal sur mobile quand on est dans le tchat Tania pour un rendu plein écran */}
+      <header
+        className={`${
+          isMobileChatView ? 'hidden sm:block' : 'block'
+        } sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800`}
+      >
         <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-white text-base">MonBac</span>
-                <select
-                  value={selectedSerie}
-                  onChange={(e) => setSelectedSerie(e.target.value as Serie)}
-                  aria-label="Choisir la série"
-                  className="bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2 py-0.5 text-xs font-medium"
-                >
-                  {SERIES_LIST.map((s) => (
-                    <option key={s} value={s} className="bg-slate-900 text-white">
-                      Série {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+          <div className="flex items-center gap-2.5">
+            <span className="font-bold text-white text-base">MonBac</span>
+            <select
+              value={selectedSerie}
+              onChange={(e) => {
+                setSelectedSerie(e.target.value as Serie);
+                setSelectedSubjectFilter(null);
+              }}
+              aria-label="Choisir la série"
+              className="bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2.5 py-1 text-xs font-semibold"
+            >
+              {SERIES_LIST.map((s) => (
+                <option key={s} value={s} className="bg-slate-900 text-white">
+                  Série {s}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex items-center gap-2">
@@ -458,7 +704,7 @@ export function App() {
 
         <div className="hidden sm:block border-t border-slate-800/70 bg-slate-900/40">
           <div className="max-w-6xl mx-auto px-4 flex items-center gap-1 overflow-x-auto py-1.5">
-            {navItems.map((item) => {
+            {desktopNavItems.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
               return (
@@ -484,39 +730,160 @@ export function App() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-6 space-y-6">
-        {statusNote && (
+      <main
+        className={`${
+          isMobileChatView
+            ? 'max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6'
+            : 'max-w-6xl mx-auto px-4 py-5 sm:py-6 space-y-6'
+        }`}
+      >
+        {statusNote && !isMobileChatView && (
           <div className="bg-emerald-950/60 border border-emerald-700/60 text-emerald-200 rounded-xl px-4 py-2.5 text-sm">
             {statusNote}
           </div>
         )}
 
         {section === 'dashboard' && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
-              <p className="text-xs text-slate-400">Cours — Série {selectedSerie}</p>
-              <p className="text-2xl font-bold text-white mt-1">{filteredCourses.length}</p>
+          <div className="space-y-5">
+            <div className="flex items-baseline justify-between gap-2">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold text-white">
+                  Bonjour {profile?.first_name || 'Élève'} !
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-400">
+                  Préparation Baccalauréat • Série {selectedSerie}
+                </p>
+              </div>
             </div>
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
-              <p className="text-xs text-slate-400">Annales — Série {selectedSerie}</p>
-              <p className="text-2xl font-bold text-white mt-1">{filteredAnnales.length}</p>
+
+            {/* Carte raccourci Tania IA */}
+            <div className="bg-gradient-to-br from-emerald-950/70 via-slate-900 to-slate-900 border border-emerald-700/40 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 text-emerald-300 text-xs font-semibold">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Tania IA — Tutrice personnelle</span>
+                </div>
+                <p className="text-sm text-slate-200">
+                  Bloqué sur un exercice ? Pose ta question ou envoie une photo de ton cahier.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSection('tania')}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold shrink-0 transition"
+              >
+                <span>Discuter avec Tania</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
-              <p className="text-xs text-slate-400">Quiz — Série {selectedSerie}</p>
-              <p className="text-2xl font-bold text-white mt-1">{filteredQuizzes.length}</p>
+
+            {/* Compteurs interactifs */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+              <button
+                type="button"
+                onClick={() => setSection('courses')}
+                className="text-left bg-slate-900/75 hover:bg-slate-900 border border-slate-800 rounded-2xl p-4 transition"
+              >
+                <p className="text-xs text-slate-400">Cours — Série {selectedSerie}</p>
+                <p className="text-2xl font-bold text-white mt-1">{filteredCourses.length}</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection('annales')}
+                className="text-left bg-slate-900/75 hover:bg-slate-900 border border-slate-800 rounded-2xl p-4 transition"
+              >
+                <p className="text-xs text-slate-400">Annales — Série {selectedSerie}</p>
+                <p className="text-2xl font-bold text-white mt-1">{filteredAnnales.length}</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection('quizzes')}
+                className="text-left bg-slate-900/75 hover:bg-slate-900 border border-slate-800 rounded-2xl p-4 transition"
+              >
+                <p className="text-xs text-slate-400">Quiz — Série {selectedSerie}</p>
+                <p className="text-2xl font-bold text-white mt-1">{filteredQuizzes.length}</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection('flashcards')}
+                className="text-left bg-slate-900/75 hover:bg-slate-900 border border-slate-800 rounded-2xl p-4 transition"
+              >
+                <p className="text-xs text-slate-400">Flashcards — Série {selectedSerie}</p>
+                <p className="text-2xl font-bold text-white mt-1">{filteredFlashcards.length}</p>
+              </button>
             </div>
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
-              <p className="text-xs text-slate-400">Flashcards — Série {selectedSerie}</p>
-              <p className="text-2xl font-bold text-white mt-1">{filteredFlashcards.length}</p>
-            </div>
+
+            {/* Matières clés de la série */}
+            <section className="space-y-2.5">
+              <h2 className="text-sm font-semibold text-white">Matières clés — Série {selectedSerie}</h2>
+              <div className="space-y-2.5">
+                {keySubjects.map((subj) => {
+                  const countForSubject = courses.filter(
+                    (c) =>
+                      c.serie === selectedSerie &&
+                      c.subject.toLowerCase().includes(subj.toLowerCase())
+                  ).length;
+
+                  return (
+                    <button
+                      key={subj}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSubjectFilter(subj);
+                        setSection('courses');
+                      }}
+                      className="w-full flex items-center justify-between bg-slate-900/70 hover:bg-slate-900 border border-slate-800 rounded-2xl p-4 text-left transition"
+                    >
+                      <div>
+                        <p className="font-semibold text-white text-sm">{subj}</p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          {countForSubject} {countForSubject > 1 ? 'cours disponibles' : 'cours disponible'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium">
+                        <span>Réviser</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
           </div>
         )}
 
         {section === 'courses' && (
-          <div className="space-y-3">
-            <h2 className="text-lg font-bold text-white">Cours — Série {selectedSerie}</h2>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-white">
+                Cours — Série {selectedSerie}
+                {selectedSubjectFilter ? ` • ${selectedSubjectFilter}` : ''}
+              </h2>
+              {selectedSubjectFilter && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedSubjectFilter(null)}
+                  className="text-xs text-emerald-400 hover:underline"
+                >
+                  Toutes les matières
+                </button>
+              )}
+            </div>
+
             {filteredCourses.length === 0 ? (
-              <p className="text-sm text-slate-400">Aucun cours disponible pour cette série pour le moment.</p>
+              <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 text-center space-y-2">
+                <p className="text-sm text-slate-300">
+                  Aucun cours publié pour cette sélection pour le moment.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSection('tania')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Demander une explication à Tania</span>
+                </button>
+              </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {filteredCourses.map((c) => (
@@ -543,11 +910,15 @@ export function App() {
           <div className="space-y-3">
             <h2 className="text-lg font-bold text-white">Mon Bac Audio — Série {selectedSerie}</h2>
             {filteredAudios.length === 0 ? (
-              <p className="text-sm text-slate-400">Aucune leçon audio disponible pour cette série.</p>
+              <p className="text-sm text-slate-400">
+                Aucune leçon audio disponible pour cette série.
+              </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {filteredAudios.map((a) => {
-                  const publicUrl = supabase.storage.from('audios').getPublicUrl(a.audio_path).data.publicUrl;
+                  const publicUrl = supabase.storage
+                    .from('audios')
+                    .getPublicUrl(a.audio_path).data.publicUrl;
                   return (
                     <div
                       key={a.id}
@@ -570,9 +941,13 @@ export function App() {
 
         {section === 'annales' && (
           <div className="space-y-3">
-            <h2 className="text-lg font-bold text-white">Annales & Corrigés — Série {selectedSerie}</h2>
+            <h2 className="text-lg font-bold text-white">
+              Annales & Corrigés — Série {selectedSerie}
+            </h2>
             {filteredAnnales.length === 0 ? (
-              <p className="text-sm text-slate-400">Aucune annale disponible pour cette série.</p>
+              <p className="text-sm text-slate-400">
+                Aucune annale disponible pour cette série.
+              </p>
             ) : (
               <div className="space-y-4">
                 {filteredAnnales.map((an) => (
@@ -630,7 +1005,9 @@ export function App() {
           <div className="space-y-3">
             <h2 className="text-lg font-bold text-white">Flashcards — Série {selectedSerie}</h2>
             {filteredFlashcards.length === 0 ? (
-              <p className="text-sm text-slate-400">Aucun paquet de flashcards pour cette série.</p>
+              <p className="text-sm text-slate-400">
+                Aucun paquet de flashcards pour cette série.
+              </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {filteredFlashcards.map((d) => (
@@ -648,7 +1025,9 @@ export function App() {
           </div>
         )}
 
-        {section === 'tania' && <TaniaChat profile={profile} />}
+        {section === 'tania' && (
+          <TaniaChat profile={profile} onBack={() => setSection('dashboard')} />
+        )}
 
         {section === 'account' && profile && (
           <div className="max-w-xl mx-auto bg-slate-900/70 border border-slate-800 rounded-2xl p-6 space-y-5">
@@ -777,30 +1156,35 @@ export function App() {
         )}
       </main>
 
-      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-900 border-t border-slate-800 shadow-lg overflow-x-auto">
-        <div className="flex items-center justify-around px-1 py-1.5 min-w-max w-full">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setSection(item.id);
-                  setStatusNote(null);
-                }}
-                className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium ${
-                  active ? 'text-emerald-400 bg-emerald-950/50' : 'text-slate-400'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Barre de navigation mobile épurée (masquée pendant la vue tchat Tania pour un vrai plein écran) */}
+      {!isMobileChatView && (
+        <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur border-t border-slate-800">
+          <div className="grid grid-flow-col auto-cols-fr px-1 py-1.5">
+            {mobileNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSection(item.id);
+                    setStatusNote(null);
+                  }}
+                  className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-medium transition ${
+                    active
+                      ? 'text-emerald-400 bg-emerald-950/50'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }
