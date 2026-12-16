@@ -1,7 +1,8 @@
 export type Serie = 'S1' | 'S2' | 'S3' | 'L1' | 'L2' | "L'1" | 'G' | 'T';
+
 export type UserRole = 'student' | 'admin';
 
-export type LV1Option =
+export type LV1 =
   | 'Anglais'
   | 'Espagnol'
   | 'Allemand'
@@ -10,7 +11,7 @@ export type LV1Option =
   | 'Portugais'
   | 'Russe';
 
-export type LV2Option =
+export type LV2 =
   | 'Espagnol'
   | 'Allemand'
   | 'Arabe'
@@ -20,10 +21,14 @@ export type LV2Option =
   | 'Anglais'
   | 'Aucune';
 
+export type LV1Option = LV1;
+export type LV2Option = LV2;
+
 export const ALL_SERIES: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
+
 export const LITERARY_SERIES: Serie[] = ['L1', 'L2', "L'1"];
 
-export const LV1_OPTIONS: LV1Option[] = [
+export const LV1_OPTIONS: LV1[] = [
   'Anglais',
   'Espagnol',
   'Allemand',
@@ -33,7 +38,7 @@ export const LV1_OPTIONS: LV1Option[] = [
   'Russe'
 ];
 
-export const LV2_OPTIONS: LV2Option[] = [
+export const LV2_OPTIONS: LV2[] = [
   'Espagnol',
   'Allemand',
   'Arabe',
@@ -51,8 +56,8 @@ export interface UserProfile {
   last_name: string;
   phone?: string | null;
   serie: Serie;
-  lv1?: LV1Option | string | null;
-  lv2?: LV2Option | string | null;
+  lv1?: LV1 | string | null;
+  lv2?: LV2 | string | null;
   role: UserRole;
   created_at?: string;
   updated_at?: string;
