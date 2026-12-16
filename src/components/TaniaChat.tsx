@@ -48,9 +48,39 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
   const [imageMimeType, setImageMimeType] = useState<string>('image/jpeg');
   const [sending, setSending] = useState(false);
 
+  // Hauteur et position exactes de la zone visible (prend en compte le clavier mobile)
+  const [viewportBox, setViewportBox] = useState<{ height: number; top: number } | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const updateViewport = () => {
+      if (window.innerWidth < 640) {
+        setViewportBox({
+          height: Math.round(vv.height),
+          top: Math.round(vv.offsetTop)
+        });
+      } else {
+        setViewportBox(null);
+      }
+    };
+
+    updateViewport();
+    vv.addEventListener('resize', updateViewport);
+    vv.addEventListener('scroll', updateViewport);
+    window.addEventListener('resize', updateViewport);
+
+    return () => {
+      vv.removeEventListener('resize', updateViewport);
+      vv.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateViewport);
+    };
+  }, []);
 
   useEffect(() => {
     setMessages((prev) => {
@@ -64,7 +94,16 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, sending]);
+  }, [messages, sending, viewportBox?.height]);
+
+  const handleBackClick = () => {
+    if (onBack) {
+      onBack();
+      return;
+    }
+    window.location.hash = '';
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -196,23 +235,35 @@ Règles :
     }
   };
 
-  return (
-    <div className="fixed inset-0 sm:static sm:inset-auto z-40 flex flex-col h-[100dvh] sm:h-[calc(100vh-8.5rem)] sm:max-w-4xl sm:mx-auto sm:rounded-2xl sm:border sm:border-slate-800 sm:overflow-hidden shadow-xl">
-      {/* EN-TÊTE STYLE WHATSAPP */}
-      <header className="shrink-0 bg-[#008069] dark:bg-[#1f2c34] text-white px-3 py-2.5 flex items-center justify-between gap-2 shadow-sm">
-        <div className="flex items-center gap-2.5 min-w-0">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label="Retour à l'accueil"
-              className="p-2 -ml-1 rounded-full hover:bg-white/10 active:bg-white/20 text-white transition"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-          )}
+  const mobileStyle: React.CSSProperties | undefined = viewportBox
+    ? {
+        position: 'fixed',
+        left: 0,
+        right: 0,
+        top: `${viewportBox.top}px`,
+        height: `${viewportBox.height}px`
+      }
+    : undefined;
 
-          <div className="relative shrink-0">
+  return (
+    <div
+      style={mobileStyle}
+      className="fixed inset-x-0 top-0 h-[100dvh] sm:static sm:inset-auto sm:h-[calc(100vh-8.5rem)] z-40 flex flex-col sm:max-w-4xl sm:mx-auto sm:rounded-2xl sm:border sm:border-slate-800 sm:overflow-hidden shadow-xl"
+    >
+      {/* EN-TÊTE STYLE WHATSAPP AVEC BOUTON RETOUR TOUJOURS VISIBLE */}
+      <header className="shrink-0 bg-[#008069] dark:bg-[#1f2c34] text-white px-2.5 py-2.5 flex items-center justify-between gap-2 shadow-sm">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <button
+            type="button"
+            onClick={handleBackClick}
+            aria-label="Retour"
+            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-full bg-white/15 hover:bg-white/25 active:bg-white/30 text-white text-xs font-semibold transition"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span className="hidden xs:inline sm:inline">Retour</span>
+          </button>
+
+          <div className="relative shrink-0 ml-0.5">
             <div className="w-10 h-10 rounded-full bg-emerald-500/20 border border-white/30 flex items-center justify-center text-white font-bold">
               <Sparkles className="w-5 h-5 text-emerald-200" />
             </div>
@@ -222,7 +273,7 @@ Règles :
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h2 className="font-bold text-base text-white truncate">Tania IA</h2>
-              <span className="px-1.5 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-white">
+              <span className="px-1.5 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-white shrink-0">
                 Série {serieLabel}
               </span>
             </div>
@@ -232,7 +283,7 @@ Règles :
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <ThemeToggle />
           <button
             type="button"
@@ -246,7 +297,7 @@ Règles :
       </header>
 
       {/* ZONE DE MESSAGES DÉFILANTE */}
-      <div className="flex-1 overflow-y-auto chat-wallpaper-dark px-3 sm:px-5 py-4 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto chat-wallpaper-dark px-3 sm:px-5 py-3.5 space-y-3">
         <div className="flex justify-center">
           <span className="px-3 py-1 rounded-lg bg-slate-900/80 text-slate-300 text-xs font-medium shadow-sm">
             Aujourd’hui • Programme Bac Sénégal
@@ -334,7 +385,7 @@ Règles :
         </div>
       )}
 
-      {/* BARRE DE SAISIE FIXÉE EN BAS STYLE WHATSAPP */}
+      {/* BARRE DE SAISIE FIXÉE EN BAS */}
       <form
         onSubmit={handleSend}
         className="shrink-0 bg-slate-950 border-t border-slate-800 px-2.5 py-2 flex items-end gap-2"
