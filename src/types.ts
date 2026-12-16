@@ -2,7 +2,14 @@ export type Serie = 'S1' | 'S2' | 'S3' | 'L1' | 'L2' | "L'1" | 'G' | 'T';
 
 export type UserRole = 'student' | 'admin';
 
-export type LV1Option = 'Anglais' | 'Espagnol' | 'Allemand' | 'Arabe' | 'Italien' | 'Portugais' | 'Russe';
+export type LV1Option =
+  | 'Anglais'
+  | 'Espagnol'
+  | 'Allemand'
+  | 'Arabe'
+  | 'Italien'
+  | 'Portugais'
+  | 'Russe';
 
 export type LV2Option =
   | 'Espagnol'
@@ -118,6 +125,7 @@ export type FlashcardItem = Flashcard;
 export interface FlashcardDeck {
   id: string;
   title: string;
+  deck_title?: string;
   subject: string;
   serie: Serie;
   cards: Flashcard[];
