@@ -9,7 +9,6 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { compressImageToBase64 } from '../lib/image';
 import type { UserProfile } from '../types';
 
 interface ChatMessage {
@@ -34,6 +33,42 @@ const SUBJECT_OPTIONS = [
   'Histoire-Géographie',
   'Anglais'
 ];
+
+function readAndCompressImage(file: File, maxSide = 1280, quality = 0.78): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Lecture du fichier impossible.'));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const img = new Image();
+      img.onload = () => {
+        const width = img.naturalWidth || img.width;
+        const height = img.naturalHeight || img.height;
+        if (!width || !height) {
+          resolve(dataUrl);
+          return;
+        }
+        const scale = Math.min(1, maxSide / Math.max(width, height));
+        const targetW = Math.round(width * scale);
+        const targetH = Math.round(height * scale);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 export function TaniaChat({ profile }: TaniaChatProps) {
   const serie = profile?.serie || 'S1';
@@ -95,7 +130,7 @@ export function TaniaChat({ profile }: TaniaChatProps) {
     if (!file) return;
     setErrorMsg(null);
     try {
-      const compressed = await compressImageToBase64(file);
+      const compressed = await readAndCompressImage(file);
       setSelectedImageBase64(compressed);
       setSelectedImageName(file.name);
     } catch {
@@ -198,7 +233,6 @@ export function TaniaChat({ profile }: TaniaChatProps) {
 
   return (
     <div className="flex flex-col h-[calc(100dvh-36px)] sm:h-[78vh] min-h-[520px] bg-slate-950 sm:bg-slate-900/60 sm:border sm:border-slate-800 sm:rounded-2xl overflow-hidden">
-      {/* En-tête de la page de discussion */}
       <div className="shrink-0 px-3.5 py-2.5 bg-slate-950/95 border-b border-slate-800 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-full bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
@@ -239,7 +273,6 @@ export function TaniaChat({ profile }: TaniaChatProps) {
         </div>
       </div>
 
-      {/* Zone de messages */}
       <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-4">
         {messages.map((msg) => {
           const isUser = msg.role === 'user';
@@ -300,7 +333,6 @@ export function TaniaChat({ profile }: TaniaChatProps) {
         <div ref={bottomRef} />
       </div>
 
-      {/* Aperçu de la photo sélectionnée avant envoi */}
       {selectedImageBase64 && (
         <div className="shrink-0 px-3.5 py-2 bg-slate-900/95 border-t border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -327,7 +359,6 @@ export function TaniaChat({ profile }: TaniaChatProps) {
         </div>
       )}
 
-      {/* Barre de saisie en bas */}
       <form
         onSubmit={handleSend}
         className="shrink-0 px-3 py-2.5 bg-slate-950 border-t border-slate-800 flex items-end gap-2"
