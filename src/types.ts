@@ -2,6 +2,43 @@ export type Serie = 'S1' | 'S2' | 'S3' | 'L1' | 'L2' | "L'1" | 'G' | 'T';
 
 export type UserRole = 'student' | 'admin';
 
+export type LV1Option = 'Anglais' | 'Espagnol' | 'Allemand' | 'Arabe' | 'Italien' | 'Portugais' | 'Russe';
+
+export type LV2Option =
+  | 'Espagnol'
+  | 'Allemand'
+  | 'Arabe'
+  | 'Italien'
+  | 'Portugais'
+  | 'Russe'
+  | 'Anglais'
+  | 'Aucune';
+
+export const ALL_SERIES: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
+
+export const LITERARY_SERIES: Serie[] = ['L1', 'L2', "L'1"];
+
+export const LV1_OPTIONS: LV1Option[] = [
+  'Anglais',
+  'Espagnol',
+  'Allemand',
+  'Arabe',
+  'Italien',
+  'Portugais',
+  'Russe'
+];
+
+export const LV2_OPTIONS: LV2Option[] = [
+  'Espagnol',
+  'Allemand',
+  'Arabe',
+  'Italien',
+  'Portugais',
+  'Russe',
+  'Anglais',
+  'Aucune'
+];
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -9,8 +46,8 @@ export interface UserProfile {
   last_name: string;
   phone?: string | null;
   serie: Serie;
-  lv1?: string | null;
-  lv2?: string | null;
+  lv1?: LV1Option | string | null;
+  lv2?: LV2Option | string | null;
   role: UserRole;
   created_at?: string;
   updated_at?: string;
@@ -70,16 +107,19 @@ export interface Quiz {
   created_at?: string;
 }
 
-export interface FlashcardItem {
+export interface Flashcard {
+  id?: string;
   front: string;
   back: string;
 }
+
+export type FlashcardItem = Flashcard;
 
 export interface FlashcardDeck {
   id: string;
   title: string;
   subject: string;
   serie: Serie;
-  cards: FlashcardItem[];
+  cards: Flashcard[];
   created_at?: string;
 }
