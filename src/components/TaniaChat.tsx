@@ -1,404 +1,389 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
-  Sparkles,
-  Send,
-  RotateCcw,
+  ArrowLeft,
   ImagePlus,
+  Send,
+  Sparkles,
+  Trash2,
   X,
-  AlertCircle
+  CheckCheck
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
-import type { UserProfile } from '../types';
+import type { Serie, UserProfile } from '../types';
+import { ThemeToggle } from './ThemeToggle';
 
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   imageUrl?: string;
+  timestamp: string;
 }
 
 interface TaniaChatProps {
   profile: UserProfile | null;
+  selectedSerie?: Serie;
+  onBack?: () => void;
 }
 
-const DAILY_LIMIT = 15;
-const SUBJECT_OPTIONS = [
-  'Toutes matières',
-  'Mathématiques',
-  'Physique-Chimie',
-  'SVT',
-  'Philosophie',
-  'Français',
-  'Histoire-Géographie',
-  'Anglais'
-];
+function formatTime(date = new Date()): string {
+  return date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+}
 
-function readAndCompressImage(file: File, maxSide = 1280, quality = 0.78): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Lecture du fichier impossible.'));
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      const img = new Image();
-      img.onload = () => {
-        const width = img.naturalWidth || img.width;
-        const height = img.naturalHeight || img.height;
-        if (!width || !height) {
-          resolve(dataUrl);
-          return;
-        }
-        const scale = Math.min(1, maxSide / Math.max(width, height));
-        const targetW = Math.round(width * scale);
-        const targetH = Math.round(height * scale);
+export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
+  const serieLabel: Serie = selectedSerie || profile?.serie || 'S1';
+  const studentName = profile?.first_name?.trim() || 'Élève';
 
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(dataUrl);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.onerror = () => resolve(dataUrl);
-      img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
+  const buildWelcomeMessage = (): ChatMessage => ({
+    id: 'welcome',
+    role: 'assistant',
+    content: `Bonjour **${studentName}** ! Je suis **Tania**, ta tutrice IA pour le Baccalauréat (**Série ${serieLabel}**).\n\nPose-moi une question sur un cours, demande-moi une méthode de rédaction ou envoie la photo d'un exercice sur lequel tu bloques.`,
+    timestamp: formatTime()
   });
-}
 
-export function TaniaChat({ profile }: TaniaChatProps) {
-  const serie = profile?.serie || 'S1';
-  const firstName = profile?.first_name || 'Élève';
-
-  const [subject, setSubject] = useState<string>('Toutes matières');
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
-    {
-      id: 'welcome',
-      role: 'assistant',
-      content: `Bonjour **${firstName}** ! Je suis **Tania**, ta tutrice IA pour le Baccalauréat (**Série ${serie}**).\n\nPose-moi une question sur un cours, demande-moi une méthode ou envoie une **photo d'exercice ou de cahier** sur laquelle tu bloques.`
-    }
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([buildWelcomeMessage()]);
   const [input, setInput] = useState('');
-  const [selectedImageBase64, setSelectedImageBase64] = useState<string | null>(null);
-  const [selectedImageName, setSelectedImageName] = useState<string | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [imageBase64, setImageBase64] = useState<string | null>(null);
+  const [imageMimeType, setImageMimeType] = useState<string>('image/jpeg');
   const [sending, setSending] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [remainingQuestions, setRemainingQuestions] = useState<number>(DAILY_LIMIT);
 
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    setMessages((prev) =>
-      prev.length === 1 && prev[0].id === 'welcome'
-        ? [
-            {
-              id: 'welcome',
-              role: 'assistant',
-              content: `Bonjour **${firstName}** ! Je suis **Tania**, ta tutrice IA pour le Baccalauréat (**Série ${serie}**).\n\nPose-moi une question sur un cours, demande-moi une méthode ou envoie une **photo d'exercice ou de cahier** sur laquelle tu bloques.`
-            }
-          ]
-        : prev
-    );
-  }, [firstName, serie]);
+    setMessages((prev) => {
+      if (prev.length === 1 && prev[0].id === 'welcome') {
+        return [buildWelcomeMessage()];
+      }
+      return prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studentName, serieLabel]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, sending]);
 
-  const handleResetChat = () => {
-    setErrorMsg(null);
-    setSelectedImageBase64(null);
-    setSelectedImageName(null);
-    setInput('');
-    setMessages([
-      {
-        id: `welcome-${Date.now()}`,
-        role: 'assistant',
-        content: `Nouvelle discussion ouverte pour la **Série ${serie}**. Sur quel chapitre ou exercice veux-tu qu'on travaille ?`
-      }
-    ]);
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setErrorMsg(null);
-    try {
-      const compressed = await readAndCompressImage(file);
-      setSelectedImageBase64(compressed);
-      setSelectedImageName(file.name);
-    } catch {
-      setErrorMsg("Impossible de lire ou compresser l'image sélectionnée.");
-    } finally {
-      e.target.value = '';
-    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      setImagePreview(result);
+      const commaIndex = result.indexOf(',');
+      if (commaIndex !== -1) {
+        setImageBase64(result.slice(commaIndex + 1));
+        setImageMimeType(file.type || 'image/jpeg');
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const clearImage = () => {
+    setImagePreview(null);
+    setImageBase64(null);
   };
 
   const handleSend = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = input.trim();
-    if ((!trimmed && !selectedImageBase64) || sending) return;
+    if ((!trimmed && !imageBase64) || sending) return;
 
-    if (remainingQuestions <= 0) {
-      setErrorMsg('Tu as atteint ta limite quotidienne de questions avec Tania.');
-      return;
-    }
-
-    setErrorMsg(null);
-    const userMessage: ChatMessage = {
-      id: `user-${Date.now()}`,
+    const userMsg: ChatMessage = {
+      id: `u-${Date.now()}`,
       role: 'user',
-      content: trimmed || 'Analyse cette photo d’exercice et aide-moi étape par étape.',
-      imageUrl: selectedImageBase64 || undefined
+      content: trimmed || 'Peux-tu m’expliquer cet exercice en photo ?',
+      imageUrl: imagePreview || undefined,
+      timestamp: formatTime()
     };
 
-    const nextHistory = [...messages.filter((m) => m.id !== 'welcome'), userMessage];
-    setMessages((prev) => [...prev, userMessage]);
+    const nextMessages = [...messages, userMsg];
+    setMessages(nextMessages);
     setInput('');
-    const imageToSend = selectedImageBase64;
-    setSelectedImageBase64(null);
-    setSelectedImageName(null);
+    const currentImageBase64 = imageBase64;
+    const currentImageMime = imageMimeType;
+    clearImage();
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
     setSending(true);
 
     try {
-      const { data, error } = await supabase.functions.invoke('tania-api', {
-        body: {
-          serie,
-          subject: subject === 'Toutes matières' ? undefined : subject,
-          message: userMessage.content,
-          imageBase64: imageToSend || undefined,
-          history: nextHistory.slice(-8).map((m) => ({
-            role: m.role,
-            content: m.content
-          }))
-        }
-      });
+      const apiKey = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
 
-      if (error) {
-        throw new Error(error.message || 'Erreur lors de l’appel à Tania.');
+      if (!apiKey) {
+        throw new Error(
+          "Clé API Gemini manquante (VITE_GEMINI_API_KEY). Configure-la dans les variables d'environnement Vercel."
+        );
+      }
+
+      const systemInstruction = `Tu es Tania, une tutrice pédagogique bienveillante, claire et rigoureuse pour les élèves de Terminale au Sénégal (programme officiel du Baccalauréat sénégalais, Série ${serieLabel}).
+L'élève s'appelle ${studentName}.
+Règles :
+- Explique étape par étape avec une mise en page claire (titres courts, listes à puces, formules lisibles).
+- Guide l'élève pour qu'il comprenne la méthode au lieu de donner seulement le résultat brut.
+- Adapte toujours tes exemples et exigences au programme officiel du Sénégal (Série ${serieLabel}).`;
+
+      const historyParts = nextMessages.slice(-10).map((m) => ({
+        role: m.role === 'user' ? 'user' : 'model',
+        parts: [{ text: m.content }]
+      }));
+
+      if (currentImageBase64) {
+        const lastTurn = historyParts[historyParts.length - 1];
+        lastTurn.parts.push({
+          // @ts-expect-error inlineData part for Gemini REST API
+          inlineData: {
+            mimeType: currentImageMime,
+            data: currentImageBase64
+          }
+        });
+      }
+
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+          apiKey
+        )}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: historyParts
+          })
+        }
+      );
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.error?.message || 'Erreur lors de la réponse de Tania.');
       }
 
       const replyText =
-        data?.reply ||
-        data?.answer ||
-        data?.message ||
-        "Je n'ai pas pu générer de réponse pour le moment.";
+        data?.candidates?.[0]?.content?.parts
+          ?.map((p: { text?: string }) => p.text || '')
+          .join('')
+          .trim() || "Je n'ai pas pu formuler de réponse. Peux-tu reformuler ta question ?";
 
       setMessages((prev) => [
         ...prev,
         {
-          id: `assistant-${Date.now()}`,
+          id: `a-${Date.now()}`,
           role: 'assistant',
-          content: String(replyText)
+          content: replyText,
+          timestamp: formatTime()
         }
       ]);
-
-      if (typeof data?.remaining === 'number') {
-        setRemainingQuestions(Math.max(0, data.remaining));
-      } else {
-        setRemainingQuestions((prev) => Math.max(0, prev - 1));
-      }
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Impossible de joindre Tania pour le moment.'
-      );
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'assistant',
+          content: `Désolée, une erreur est survenue : ${
+            err instanceof Error ? err.message : 'Connexion impossible.'
+          }`,
+          timestamp: formatTime()
+        }
+      ]);
     } finally {
       setSending(false);
     }
   };
 
-  const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInput(e.target.value);
-    e.target.style.height = 'auto';
-    e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
-    }
-  };
-
   return (
-    <div className="flex flex-col h-[calc(100dvh-36px)] sm:h-[78vh] min-h-[520px] bg-slate-950 sm:bg-slate-900/60 sm:border sm:border-slate-800 sm:rounded-2xl overflow-hidden">
-      <div className="shrink-0 px-3.5 py-2.5 bg-slate-950/95 border-b border-slate-800 flex items-center justify-between gap-2">
+    <div className="fixed inset-0 sm:static sm:inset-auto z-40 flex flex-col h-[100dvh] sm:h-[calc(100vh-8.5rem)] sm:max-w-4xl sm:mx-auto sm:rounded-2xl sm:border sm:border-slate-800 sm:overflow-hidden shadow-xl">
+      {/* EN-TÊTE STYLE WHATSAPP */}
+      <header className="shrink-0 bg-[#008069] dark:bg-[#1f2c34] text-white px-3 py-2.5 flex items-center justify-between gap-2 shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-full bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
-            <Sparkles className="w-4 h-4" />
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Retour à l'accueil"
+              className="p-2 -ml-1 rounded-full hover:bg-white/10 active:bg-white/20 text-white transition"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
+
+          <div className="relative shrink-0">
+            <div className="w-10 h-10 rounded-full bg-emerald-500/20 border border-white/30 flex items-center justify-center text-white font-bold">
+              <Sparkles className="w-5 h-5 text-emerald-200" />
+            </div>
+            <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#008069]" />
           </div>
+
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h1 className="font-bold text-white text-sm truncate">Tania — Tutrice IA</h1>
+              <h2 className="font-bold text-base text-white truncate">Tania IA</h2>
+              <span className="px-1.5 py-0.5 rounded bg-white/15 text-[11px] font-semibold text-white">
+                Série {serieLabel}
+              </span>
             </div>
-            <p className="text-[11px] text-slate-400 truncate">
-              Série {serie} • {remainingQuestions} questions restantes
+            <p className="text-xs text-emerald-100 truncate">
+              {sending ? 'en train d’écrire...' : 'En ligne • Tutrice Baccalauréat'}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <select
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            aria-label="Filtrer par matière"
-            className="bg-slate-900 border border-slate-700 text-slate-200 rounded-xl px-2 py-1.5 text-xs max-w-[125px] sm:max-w-none"
-          >
-            {SUBJECT_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-
+          <ThemeToggle />
           <button
             type="button"
-            onClick={handleResetChat}
+            onClick={() => setMessages([buildWelcomeMessage()])}
             title="Nouvelle discussion"
-            className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 transition"
+            className="p-2 rounded-full hover:bg-white/10 text-white/90 transition"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <Trash2 className="w-4 h-4" />
           </button>
         </div>
-      </div>
+      </header>
 
-      <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-4">
+      {/* ZONE DE MESSAGES DÉFILANTE */}
+      <div className="flex-1 overflow-y-auto chat-wallpaper-dark px-3 sm:px-5 py-4 space-y-3">
+        <div className="flex justify-center">
+          <span className="px-3 py-1 rounded-lg bg-slate-900/80 text-slate-300 text-xs font-medium shadow-sm">
+            Aujourd’hui • Programme Bac Sénégal
+          </span>
+        </div>
+
         {messages.map((msg) => {
           const isUser = msg.role === 'user';
           return (
             <div
               key={msg.id}
-              className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
+              className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
             >
               <div
-                className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-sm ${
+                className={`max-w-[86%] sm:max-w-[75%] rounded-2xl px-3.5 py-2.5 shadow-sm ${
                   isUser
-                    ? 'bg-emerald-600 text-white rounded-br-md'
-                    : 'bg-slate-900 border border-slate-800 text-slate-100 rounded-bl-md'
+                    ? 'chat-bubble-user rounded-tr-sm'
+                    : 'chat-bubble-assistant rounded-tl-sm'
                 }`}
               >
                 {!isUser && (
-                  <p className="text-[11px] font-semibold text-emerald-400 mb-1">
-                    Tania • IA
-                  </p>
+                  <p className="text-xs font-bold text-emerald-400 mb-1">Tania IA</p>
                 )}
 
                 {msg.imageUrl && (
                   <img
                     src={msg.imageUrl}
-                    alt="Aperçu joint"
-                    className="mb-2.5 max-h-52 w-auto rounded-xl border border-white/15 object-contain"
+                    alt="Exercice envoyé"
+                    className="max-h-60 w-auto rounded-xl mb-2 border border-black/10 object-contain"
                   />
                 )}
 
-                {isUser ? (
-                  <p className="whitespace-pre-line">{msg.content}</p>
-                ) : (
-                  <div className="space-y-2 [&_p]:leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:space-y-1 [&_strong]:text-white [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold">
-                    <ReactMarkdown>{msg.content}</ReactMarkdown>
-                  </div>
-                )}
+                <div className="text-[15.5px] leading-relaxed break-words space-y-2">
+                  <ReactMarkdown>{msg.content}</ReactMarkdown>
+                </div>
+
+                <div
+                  className={`flex items-center justify-end gap-1 mt-1 text-[11px] opacity-75 ${
+                    isUser ? '' : 'text-slate-400'
+                  }`}
+                >
+                  <span>{msg.timestamp}</span>
+                  {isUser && <CheckCheck className="w-3.5 h-3.5 text-sky-400" />}
+                </div>
               </div>
             </div>
           );
         })}
 
         {sending && (
-          <div className="flex justify-start">
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl rounded-bl-md px-4 py-3 text-xs text-slate-400 flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Tania réfléchit...</span>
+          <div className="flex items-start">
+            <div className="chat-bubble-assistant rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-bounce" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-bounce [animation-delay:150ms]" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-bounce [animation-delay:300ms]" />
+              </div>
             </div>
           </div>
         )}
 
-        {errorMsg && (
-          <div className="flex items-start gap-2 bg-red-950/60 border border-red-800/70 text-red-200 rounded-xl p-3 text-xs">
-            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        <div ref={bottomRef} />
+        <div ref={messagesEndRef} />
       </div>
 
-      {selectedImageBase64 && (
-        <div className="shrink-0 px-3.5 py-2 bg-slate-900/95 border-t border-slate-800 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+      {/* APERÇU PHOTO AVANT ENVOI */}
+      {imagePreview && (
+        <div className="shrink-0 bg-slate-900 border-t border-slate-800 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
             <img
-              src={selectedImageBase64}
-              alt="Photo prête à envoyer"
-              className="w-11 h-11 rounded-lg object-cover border border-slate-700 shrink-0"
+              src={imagePreview}
+              alt="Aperçu"
+              className="w-12 h-12 rounded-lg object-cover border border-slate-700"
             />
-            <span className="text-xs text-slate-300 truncate">
-              {selectedImageName || 'Photo jointe'}
+            <span className="text-xs text-slate-300 font-medium">
+              Photo prête à être envoyée à Tania
             </span>
           </div>
           <button
             type="button"
-            onClick={() => {
-              setSelectedImageBase64(null);
-              setSelectedImageName(null);
-            }}
-            aria-label="Retirer la photo"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+            onClick={clearImage}
+            className="p-1.5 rounded-full bg-slate-800 text-slate-300 hover:text-white"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
+      {/* BARRE DE SAISIE FIXÉE EN BAS STYLE WHATSAPP */}
       <form
         onSubmit={handleSend}
-        className="shrink-0 px-3 py-2.5 bg-slate-950 border-t border-slate-800 flex items-end gap-2"
+        className="shrink-0 bg-slate-950 border-t border-slate-800 px-2.5 py-2 flex items-end gap-2"
       >
         <input
           ref={fileInputRef}
           type="file"
           accept="image/*"
-          onChange={handleFileChange}
+          onChange={handleImageSelect}
           className="hidden"
         />
 
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          disabled={sending}
-          title="Envoyer une photo"
-          className="w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-emerald-400 flex items-center justify-center shrink-0 transition disabled:opacity-50"
+          title="Envoyer la photo d'un exercice"
+          className="shrink-0 w-11 h-11 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-800 flex items-center justify-center text-emerald-400 transition"
         >
-          <ImagePlus className="w-4 h-4" />
+          <ImagePlus className="w-5 h-5" />
         </button>
 
-        <textarea
-          ref={textareaRef}
-          rows={1}
-          value={input}
-          onChange={handleTextareaChange}
-          onKeyDown={handleKeyDown}
-          placeholder="Pose ta question à Tania..."
-          disabled={sending}
-          className="flex-1 min-w-0 bg-slate-900 border border-slate-700 focus:border-emerald-500 focus:outline-none rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-slate-400 resize-none leading-snug"
-        />
+        <div className="flex-1 bg-slate-900 border border-slate-800 rounded-2xl px-3.5 py-2 flex items-center">
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value);
+              e.target.style.height = 'auto';
+              e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSend();
+              }
+            }}
+            placeholder="Message à Tania..."
+            className="w-full bg-transparent border-0 focus:outline-none focus:ring-0 resize-none text-base text-white placeholder:text-slate-400 max-h-[120px] leading-snug"
+          />
+        </div>
 
         <button
           type="submit"
-          disabled={sending || (!input.trim() && !selectedImageBase64)}
+          disabled={(!input.trim() && !imageBase64) || sending}
           aria-label="Envoyer"
-          className="w-10 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white flex items-center justify-center shrink-0 transition"
+          className="shrink-0 w-11 h-11 rounded-full bg-[#00a884] hover:bg-[#008f70] disabled:opacity-40 text-white flex items-center justify-center shadow-md transition"
         >
-          <Send className="w-4 h-4" />
+          <Send className="w-5 h-5" />
         </button>
       </form>
     </div>
