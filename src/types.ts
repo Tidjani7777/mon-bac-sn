@@ -2,58 +2,16 @@ export type Serie = 'S1' | 'S2' | 'S3' | 'L1' | 'L2' | "L'1" | 'G' | 'T';
 
 export type UserRole = 'student' | 'admin';
 
-export type LV1 =
-  | 'Anglais'
-  | 'Espagnol'
-  | 'Allemand'
-  | 'Arabe'
-  | 'Portugais'
-  | 'Italien'
-  | 'Russe';
-
-export type LV2 =
-  | 'Espagnol'
-  | 'Allemand'
-  | 'Arabe'
-  | 'Portugais'
-  | 'Italien'
-  | 'Russe'
-  | 'Anglais';
-
-export const ALL_SERIES: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
-
-export const LITERARY_SERIES: Serie[] = ['L1', 'L2', "L'1"];
-
-export const LV1_OPTIONS: LV1[] = [
-  'Anglais',
-  'Espagnol',
-  'Allemand',
-  'Arabe',
-  'Portugais',
-  'Italien',
-  'Russe'
-];
-
-export const LV2_OPTIONS: LV2[] = [
-  'Espagnol',
-  'Allemand',
-  'Arabe',
-  'Portugais',
-  'Italien',
-  'Russe',
-  'Anglais'
-];
-
 export interface UserProfile {
   id: string;
   email: string;
   first_name: string;
   last_name: string;
   phone?: string | null;
-  role: UserRole;
   serie: Serie;
   lv1?: string | null;
   lv2?: string | null;
+  role: UserRole;
   created_at?: string;
   updated_at?: string;
 }
@@ -61,11 +19,10 @@ export interface UserProfile {
 export interface Course {
   id: string;
   title: string;
-  chapter: string;
-  chapter_order: number;
   subject: string;
+  chapter: string;
   serie: Serie;
-  summary: string;
+  summary?: string | null;
   content: string;
   created_at?: string;
 }
@@ -74,9 +31,15 @@ export interface AudioLesson {
   id: string;
   title: string;
   subject: string;
+  chapter?: string | null;
+  chapter_order?: number | null;
   serie: Serie;
-  duration: string;
-  audio_path: string;
+  duration?: string | null;
+  duration_seconds?: number | null;
+  audio_url?: string | null;
+  audio_path?: string | null;
+  transcript?: string | null;
+  cover_url?: string | null;
   created_at?: string;
 }
 
@@ -107,21 +70,16 @@ export interface Quiz {
   created_at?: string;
 }
 
-export interface Flashcard {
-  id?: string;
+export interface FlashcardItem {
   front: string;
   back: string;
-  subject?: string;
-  deck_title?: string;
 }
-
-export type FlashcardItem = Flashcard;
 
 export interface FlashcardDeck {
   id: string;
   title: string;
   subject: string;
   serie: Serie;
-  cards: Flashcard[];
+  cards: FlashcardItem[];
   created_at?: string;
 }
