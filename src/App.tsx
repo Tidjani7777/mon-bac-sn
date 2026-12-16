@@ -77,7 +77,6 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
-  // Page d'accueil & authentification (quand déconnecté)
   const [showAuthCard, setShowAuthCard] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
@@ -89,7 +88,6 @@ export function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
-  // Édition du profil
   const [editMode, setEditMode] = useState(false);
   const [editFirstName, setEditFirstName] = useState('');
   const [editLastName, setEditLastName] = useState('');
@@ -97,7 +95,6 @@ export function App() {
   const [editSerie, setEditSerie] = useState<Serie>('S1');
   const [savingProfile, setSavingProfile] = useState(false);
 
-  // Installation PWA
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
@@ -287,7 +284,6 @@ export function App() {
     [flashcards, selectedSerie]
   );
 
-  // Navigation mobile épurée : 4 entrées principales sans coupure latérale (+ Admin si admin)
   const mobileNavItems: {
     id: SectionId;
     label: string;
@@ -303,7 +299,6 @@ export function App() {
     mobileNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
   }
 
-  // Navigation desktop complète
   const desktopNavItems: {
     id: SectionId;
     label: string;
@@ -323,7 +318,6 @@ export function App() {
     desktopNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
   }
 
-  // Page d'accueil dédiée quand l'utilisateur est déconnecté
   if (!loading && !sessionUserId) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between">
@@ -386,7 +380,6 @@ export function App() {
             </p>
           </section>
 
-          {/* Sélecteur de série */}
           <section className="space-y-2.5">
             <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
               Choisis ta série
@@ -415,7 +408,6 @@ export function App() {
             </div>
           </section>
 
-          {/* Aperçu des modules */}
           <section className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
             <div className="bg-slate-900/75 border border-slate-800 rounded-2xl p-4 space-y-1.5">
               <BookOpen className="w-5 h-5 text-emerald-400" />
@@ -439,7 +431,6 @@ export function App() {
             </div>
           </section>
 
-          {/* CTA principaux */}
           <section className="bg-gradient-to-br from-emerald-950/60 via-slate-900 to-slate-900 border border-emerald-800/40 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-emerald-300 text-xs font-medium">
@@ -484,7 +475,6 @@ export function App() {
           MonBac Sénégal • Préparation au Baccalauréat
         </footer>
 
-        {/* Modale / Carte Connexion - Inscription */}
         {showAuthCard && (
           <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-2xl relative">
@@ -654,7 +644,6 @@ export function App() {
         isMobileChatView ? 'pb-0 sm:pb-8' : 'pb-20 sm:pb-8'
       }`}
     >
-      {/* Masquer l'en-tête principal sur mobile quand on est dans le tchat Tania pour un rendu plein écran */}
       <header
         className={`${
           isMobileChatView ? 'hidden sm:block' : 'block'
@@ -756,7 +745,6 @@ export function App() {
               </div>
             </div>
 
-            {/* Carte raccourci Tania IA */}
             <div className="bg-gradient-to-br from-emerald-950/70 via-slate-900 to-slate-900 border border-emerald-700/40 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 text-emerald-300 text-xs font-semibold">
@@ -777,7 +765,6 @@ export function App() {
               </button>
             </div>
 
-            {/* Compteurs interactifs */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
               <button
                 type="button"
@@ -813,9 +800,10 @@ export function App() {
               </button>
             </div>
 
-            {/* Matières clés de la série */}
             <section className="space-y-2.5">
-              <h2 className="text-sm font-semibold text-white">Matières clés — Série {selectedSerie}</h2>
+              <h2 className="text-sm font-semibold text-white">
+                Matières clés — Série {selectedSerie}
+              </h2>
               <div className="space-y-2.5">
                 {keySubjects.map((subj) => {
                   const countForSubject = courses.filter(
@@ -837,7 +825,8 @@ export function App() {
                       <div>
                         <p className="font-semibold text-white text-sm">{subj}</p>
                         <p className="text-xs text-slate-400 mt-0.5">
-                          {countForSubject} {countForSubject > 1 ? 'cours disponibles' : 'cours disponible'}
+                          {countForSubject}{' '}
+                          {countForSubject > 1 ? 'cours disponibles' : 'cours disponible'}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium">
@@ -1026,7 +1015,18 @@ export function App() {
         )}
 
         {section === 'tania' && (
-          <TaniaChat profile={profile} onBack={() => setSection('dashboard')} />
+          <div className="space-y-2">
+            <div className="sm:hidden flex items-center justify-between px-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setSection('dashboard')}
+                className="text-xs font-medium text-emerald-400 hover:underline"
+              >
+                ← Retour à l’accueil
+              </button>
+            </div>
+            <TaniaChat profile={profile} />
+          </div>
         )}
 
         {section === 'account' && profile && (
@@ -1156,7 +1156,6 @@ export function App() {
         )}
       </main>
 
-      {/* Barre de navigation mobile épurée (masquée pendant la vue tchat Tania pour un vrai plein écran) */}
       {!isMobileChatView && (
         <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur border-t border-slate-800">
           <div className="grid grid-flow-col auto-cols-fr px-1 py-1.5">
