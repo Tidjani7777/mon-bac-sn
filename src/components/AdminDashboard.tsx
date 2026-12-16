@@ -45,6 +45,17 @@ type AdminTab = 'courses' | 'audios' | 'annales' | 'quizzes' | 'flashcards' | 'u
 
 const SERIES_OPTIONS: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
 
+const ALL_SUBJECTS: string[] = [
+  'Mathématiques',
+  'Physique-Chimie',
+  'SVT',
+  'Philosophie',
+  'Français',
+  'Histoire-Géographie',
+  'Économie / Gestion',
+  'Langues (LV1 / LV2)'
+];
+
 const SUBJECTS_BY_SERIE: Record<string, string[]> = {
   S1: ['Mathématiques', 'Physique-Chimie', 'SVT', 'Philosophie', 'Français', 'Histoire-Géographie'],
   S2: ['Mathématiques', 'Physique-Chimie', 'SVT', 'Philosophie', 'Français', 'Histoire-Géographie'],
@@ -56,20 +67,127 @@ const SUBJECTS_BY_SERIE: Record<string, string[]> = {
   T: ['Mathématiques', 'Physique-Chimie', 'Philosophie', 'Français', 'Histoire-Géographie']
 };
 
-function getSubjectsForSerie(serie: string): string[] {
-  return (
-    SUBJECTS_BY_SERIE[serie] || [
-      'Mathématiques',
-      'Physique-Chimie',
-      'SVT',
-      'Philosophie',
-      'Français',
-      'Histoire-Géographie',
-      'Économie / Gestion',
-      'Langues (LV1 / LV2)'
-    ]
-  );
+function getSubjectsForSeries(selectedSeries: Serie[]): string[] {
+  if (!selectedSeries.length) return ALL_SUBJECTS;
+  const merged = new Set<string>();
+  for (const s of selectedSeries) {
+    for (const sub of SUBJECTS_BY_SERIE[s] || ALL_SUBJECTS) {
+      merged.add(sub);
+    }
+  }
+  return Array.from(merged);
 }
+
+function toggleInList<T extends string>(list: T[], item: T): T[] {
+  return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
+}
+
+interface MultiPickerProps {
+  selectedSeries: Serie[];
+  onChangeSeries: (next: Serie[]) => void;
+  selectedSubjects: string[];
+  onChangeSubjects: (next: string[]) => void;
+}
+
+const MultiSeriesSubjectsPicker: React.FC<MultiPickerProps> = ({
+  selectedSeries,
+  onChangeSeries,
+  selectedSubjects,
+  onChangeSubjects
+}) => {
+  const availableSubjects = getSubjectsForSeries(selectedSeries);
+
+  const handleToggleSerie = (serie: Serie) => {
+    const nextSeries = toggleInList(selectedSeries, serie);
+    onChangeSeries(nextSeries);
+    const allowed = new Set(getSubjectsForSeries(nextSeries));
+    const filteredSubs = selectedSubjects.filter((sub) => allowed.has(sub));
+    if (filteredSubs.length > 0) {
+      onChangeSubjects(filteredSubs);
+    } else if (nextSeries.length > 0) {
+      onChangeSubjects([getSubjectsForSeries(nextSeries)[0]]);
+    } else {
+      onChangeSubjects([]);
+    }
+  };
+
+  const handleToggleAllSeries = () => {
+    if (selectedSeries.length === SERIES_OPTIONS.length) {
+      onChangeSeries([]);
+      onChangeSubjects([]);
+    } else {
+      onChangeSeries([...SERIES_OPTIONS]);
+      if (selectedSubjects.length === 0) {
+        onChangeSubjects([ALL_SUBJECTS[0]]);
+      }
+    }
+  };
+
+  return (
+    <div className="space-y-4 bg-slate-950/60 border border-slate-800 rounded-xl p-3.5">
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-xs font-medium text-slate-300">
+            Séries concernées ({selectedSeries.length} sélectionnée{selectedSeries.length > 1 ? 's' : ''})
+          </label>
+          <button
+            type="button"
+            onClick={handleToggleAllSeries}
+            className="text-[11px] font-medium text-emerald-400 hover:text-emerald-300"
+          >
+            {selectedSeries.length === SERIES_OPTIONS.length ? 'Tout décocher' : 'Toutes les séries'}
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {SERIES_OPTIONS.map((s) => {
+            const active = selectedSeries.includes(s);
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => handleToggleSerie(s)}
+                aria-pressed={active}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-500'
+                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                }`}
+              >
+                {s}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <label className="block text-xs font-medium text-slate-300">
+          Matière(s) concernée(s) ({selectedSubjects.length} sélectionnée{selectedSubjects.length > 1 ? 's' : ''})
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {availableSubjects.map((sub) => {
+            const active = selectedSubjects.includes(sub);
+            return (
+              <button
+                key={sub}
+                type="button"
+                onClick={() => onChangeSubjects(toggleInList(selectedSubjects, sub))}
+                aria-pressed={active}
+                className={`px-2.5 py-1 rounded-lg text-xs border transition ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-500'
+                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                }`}
+              >
+                {sub}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   courses,
@@ -89,13 +207,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [courseTitle, setCourseTitle] = useState('');
   const [courseChapter, setCourseChapter] = useState('');
   const [courseChapterOrder, setCourseChapterOrder] = useState(1);
-  const [courseSubject, setCourseSubject] = useState('Mathématiques');
-  const [courseSerie, setCourseSerie] = useState<Serie>('S1');
+  const [courseSeries, setCourseSeries] = useState<Serie[]>(['S1']);
+  const [courseSubjects, setCourseSubjects] = useState<string[]>(['Mathématiques']);
   const [courseSummary, setCourseSummary] = useState('');
   const [courseContent, setCourseContent] = useState('');
   const [courseAiTopic, setCourseAiTopic] = useState('');
 
-  // Formulaire Audio
+  // Formulaire Audio (série & matière uniques pour le stockage audio)
   const [audioTitle, setAudioTitle] = useState('');
   const [audioSubject, setAudioSubject] = useState('Philosophie');
   const [audioSerie, setAudioSerie] = useState<Serie>('S1');
@@ -104,8 +222,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Formulaire Annale
   const [annaleTitle, setAnnaleTitle] = useState('');
-  const [annaleSubject, setAnnaleSubject] = useState('Mathématiques');
-  const [annaleSerie, setAnnaleSerie] = useState<Serie>('S1');
+  const [annaleSeries, setAnnaleSeries] = useState<Serie[]>(['S1']);
+  const [annaleSubjects, setAnnaleSubjects] = useState<string[]>(['Mathématiques']);
   const [annaleYear, setAnnaleYear] = useState<number>(2025);
   const [annaleSubjectContent, setAnnaleSubjectContent] = useState('');
   const [annaleCorrectionContent, setAnnaleCorrectionContent] = useState('');
@@ -113,8 +231,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Formulaire Quiz
   const [quizTitle, setQuizTitle] = useState('');
-  const [quizSubject, setQuizSubject] = useState('SVT');
-  const [quizSerie, setQuizSerie] = useState<Serie>('S1');
+  const [quizSeries, setQuizSeries] = useState<Serie[]>(['S1']);
+  const [quizSubjects, setQuizSubjects] = useState<string[]>(['SVT']);
   const [quizAiTopic, setQuizAiTopic] = useState('');
   const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([
     {
@@ -127,8 +245,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Formulaire Flashcards
   const [deckTitle, setDeckTitle] = useState('');
-  const [deckSubject, setDeckSubject] = useState('Histoire-Géographie');
-  const [deckSerie, setDeckSerie] = useState<Serie>('S1');
+  const [deckSeries, setDeckSeries] = useState<Serie[]>(['S1']);
+  const [deckSubjects, setDeckSubjects] = useState<string[]>(['Histoire-Géographie']);
   const [deckAiTopic, setDeckAiTopic] = useState('');
   const [cards, setCards] = useState<{ front: string; back: string }[]>([
     { front: '', back: '' }
@@ -138,6 +256,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setStatusMsg({ type, text });
   };
 
+  const validateSelection = (seriesList: Serie[], subjectsList: string[]): boolean => {
+    if (!seriesList.length) {
+      notify('err', 'Sélectionne au moins une série.');
+      return false;
+    }
+    if (!subjectsList.length) {
+      notify('err', 'Sélectionne au moins une matière.');
+      return false;
+    }
+    return true;
+  };
+
   // --- COURS ---
   const handleGenerateCourseAI = async () => {
     const topic = courseAiTopic.trim() || courseTitle.trim();
@@ -145,10 +275,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       notify('err', 'Indique un thème ou un titre pour générer le cours avec l’IA.');
       return;
     }
+    const targetSerie = courseSeries[0] || 'S1';
+    const targetSubject = courseSubjects[0] || 'Mathématiques';
     setAiBusy(true);
     setStatusMsg(null);
     try {
-      const res = await generateCourseWithAI(courseSubject, topic, courseSerie);
+      const res = await generateCourseWithAI(targetSubject, topic, targetSerie);
       setCourseTitle(res.title);
       setCourseChapter(res.chapter);
       setCourseSummary(res.summary);
@@ -167,6 +299,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       notify('err', 'Le titre et le contenu du cours sont obligatoires.');
       return;
     }
+    if (!validateSelection(courseSeries, courseSubjects)) return;
+
     setBusy(true);
     setStatusMsg(null);
     try {
@@ -174,8 +308,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         title: courseTitle.trim(),
         chapter: courseChapter.trim() || 'Chapitre général',
         chapter_order: Number(courseChapterOrder) || 1,
-        subject: courseSubject,
-        serie: courseSerie,
+        subject: courseSubjects.join(', '),
+        subjects: courseSubjects,
+        serie: courseSeries[0],
+        series: courseSeries,
         summary: courseSummary.trim() || courseTitle.trim(),
         content: courseContent.trim()
       });
@@ -271,12 +407,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       notify('err', 'Saisis un sujet d’examen ou un thème pour générer le corrigé avec l’IA.');
       return;
     }
+    const targetSerie = annaleSeries[0] || 'S1';
+    const targetSubject = annaleSubjects[0] || 'Mathématiques';
     setAiBusy(true);
     setStatusMsg(null);
     try {
       const res = await generateAnnaleCorrectionWithAI(
-        annaleSubject,
-        annaleSerie,
+        targetSubject,
+        targetSerie,
         annaleSubjectContent.trim() || undefined,
         topic || undefined
       );
@@ -297,13 +435,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       notify('err', 'Remplis le titre, l’énoncé du sujet et le corrigé.');
       return;
     }
+    if (!validateSelection(annaleSeries, annaleSubjects)) return;
+
     setBusy(true);
     setStatusMsg(null);
     try {
       const { error } = await supabase.from('annales').insert({
         title: annaleTitle.trim(),
-        subject: annaleSubject,
-        serie: annaleSerie,
+        subject: annaleSubjects.join(', '),
+        subjects: annaleSubjects,
+        serie: annaleSeries[0],
+        series: annaleSeries,
         year: Number(annaleYear) || 2025,
         subject_content: annaleSubjectContent.trim(),
         correction_content: annaleCorrectionContent.trim()
@@ -343,11 +485,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       notify('err', 'Indique un thème pour générer le quiz avec l’IA.');
       return;
     }
+    const targetSerie = quizSeries[0] || 'S1';
+    const targetSubject = quizSubjects[0] || 'SVT';
     setAiBusy(true);
     setStatusMsg(null);
     try {
-      const generated = await generateQuizWithAI(quizSubject, topic, quizSerie);
-      if (!quizTitle.trim()) setQuizTitle(`Quiz ${quizSubject} — ${topic}`);
+      const generated = await generateQuizWithAI(targetSubject, topic, targetSerie);
+      if (!quizTitle.trim()) setQuizTitle(`Quiz ${targetSubject} — ${topic}`);
       setQuizQuestions(generated);
       notify('ok', `${generated.length} questions générées par l’IA.`);
     } catch (err) {
@@ -366,13 +510,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       notify('err', 'Renseigne un titre et au moins une question complète avec 4 choix.');
       return;
     }
+    if (!validateSelection(quizSeries, quizSubjects)) return;
+
     setBusy(true);
     setStatusMsg(null);
     try {
       const { error } = await supabase.from('quizzes').insert({
         title: quizTitle.trim(),
-        subject: quizSubject,
-        serie: quizSerie,
+        subject: quizSubjects.join(', '),
+        subjects: quizSubjects,
+        serie: quizSeries[0],
+        series: quizSeries,
         questions: cleanQuestions
       });
       if (error) throw error;
@@ -409,11 +557,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       notify('err', 'Indique un thème pour générer des flashcards avec l’IA.');
       return;
     }
+    const targetSerie = deckSeries[0] || 'S1';
+    const targetSubject = deckSubjects[0] || 'Histoire-Géographie';
     setAiBusy(true);
     setStatusMsg(null);
     try {
-      const generated = await generateFlashcardsWithAI(deckSubject, topic, deckSerie);
-      if (!deckTitle.trim()) setDeckTitle(`Fiches ${deckSubject} — ${topic}`);
+      const generated = await generateFlashcardsWithAI(targetSubject, topic, targetSerie);
+      if (!deckTitle.trim()) setDeckTitle(`Fiches ${targetSubject} — ${topic}`);
       setCards(generated);
       notify('ok', `${generated.length} cartes générées par l’IA.`);
     } catch (err) {
@@ -430,13 +580,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       notify('err', 'Renseigne un titre et au moins une carte recto/verso.');
       return;
     }
+    if (!validateSelection(deckSeries, deckSubjects)) return;
+
     setBusy(true);
     setStatusMsg(null);
     try {
       const { error } = await supabase.from('flashcard_decks').insert({
         title: deckTitle.trim(),
-        subject: deckSubject,
-        serie: deckSerie,
+        subject: deckSubjects.join(', '),
+        subjects: deckSubjects,
+        serie: deckSeries[0],
+        series: deckSeries,
         cards: cleanCards
       });
       if (error) throw error;
@@ -481,7 +635,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div>
           <h2 className="text-lg font-bold text-white">Espace Administrateur MonBac</h2>
           <p className="text-xs text-slate-400">
-            Publie et génère du contenu officiel pour les séries du Baccalauréat au Sénégal.
+            Publie et génère du contenu officiel pour une ou plusieurs séries du Baccalauréat au Sénégal.
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -535,40 +689,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <h3 className="font-semibold text-white">Ajouter un cours</h3>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Série</label>
-                <select
-                  value={courseSerie}
-                  onChange={(e) => {
-                    const s = e.target.value as Serie;
-                    setCourseSerie(s);
-                    setCourseSubject(getSubjectsForSerie(s)[0]);
-                  }}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                >
-                  {SERIES_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      Série {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Matière</label>
-                <select
-                  value={courseSubject}
-                  onChange={(e) => setCourseSubject(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                >
-                  {getSubjectsForSerie(courseSerie).map((sub) => (
-                    <option key={sub} value={sub}>
-                      {sub}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <MultiSeriesSubjectsPicker
+              selectedSeries={courseSeries}
+              onChangeSeries={setCourseSeries}
+              selectedSubjects={courseSubjects}
+              onChangeSubjects={setCourseSubjects}
+            />
 
             <div className="bg-emerald-950/30 border border-emerald-800/40 rounded-xl p-3 space-y-2">
               <label className="block text-xs font-medium text-emerald-300">
@@ -669,7 +795,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-white truncate">{c.title}</p>
                     <p className="text-xs text-slate-400">
-                      Série {c.serie} • {c.subject} • {c.chapter}
+                      Séries {(c as Course & { series?: string[] }).series?.join(', ') || c.serie} • {c.subject} • {c.chapter}
                     </p>
                   </div>
                   <button
@@ -702,7 +828,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <label className="block text-xs text-slate-400 mb-1">Série</label>
                 <select
                   value={audioSerie}
-                  onChange={(e) => setAudioSerie(e.target.value as Serie)}
+                  onChange={(e) => {
+                    const s = e.target.value as Serie;
+                    setAudioSerie(s);
+                    setAudioSubject(getSubjectsForSeries([s])[0]);
+                  }}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
                 >
                   {SERIES_OPTIONS.map((s) => (
@@ -719,7 +849,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   onChange={(e) => setAudioSubject(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
                 >
-                  {getSubjectsForSerie(audioSerie).map((sub) => (
+                  {getSubjectsForSeries([audioSerie]).map((sub) => (
                     <option key={sub} value={sub}>
                       {sub}
                     </option>
@@ -808,44 +938,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <h3 className="font-semibold text-white">Ajouter une annale & son corrigé</h3>
 
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Série</label>
-                <select
-                  value={annaleSerie}
-                  onChange={(e) => setAnnaleSerie(e.target.value as Serie)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                >
-                  {SERIES_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      Série {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Matière</label>
-                <select
-                  value={annaleSubject}
-                  onChange={(e) => setAnnaleSubject(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                >
-                  {getSubjectsForSerie(annaleSerie).map((sub) => (
-                    <option key={sub} value={sub}>
-                      {sub}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Année</label>
-                <input
-                  type="number"
-                  value={annaleYear}
-                  onChange={(e) => setAnnaleYear(Number(e.target.value))}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                />
-              </div>
+            <MultiSeriesSubjectsPicker
+              selectedSeries={annaleSeries}
+              onChangeSeries={setAnnaleSeries}
+              selectedSubjects={annaleSubjects}
+              onChangeSubjects={setAnnaleSubjects}
+            />
+
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Année</label>
+              <input
+                type="number"
+                value={annaleYear}
+                onChange={(e) => setAnnaleYear(Number(e.target.value))}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+              />
             </div>
 
             <div className="bg-emerald-950/30 border border-emerald-800/40 rounded-xl p-3 space-y-2">
@@ -926,7 +1033,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-white truncate">{an.title}</p>
                     <p className="text-xs text-slate-400">
-                      Série {an.serie} • {an.subject} • {an.year}
+                      Séries {(an as Annale & { series?: string[] }).series?.join(', ') || an.serie} • {an.subject} • {an.year}
                     </p>
                   </div>
                   <button
@@ -953,36 +1060,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <h3 className="font-semibold text-white">Créer un quiz</h3>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Série</label>
-                <select
-                  value={quizSerie}
-                  onChange={(e) => setQuizSerie(e.target.value as Serie)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                >
-                  {SERIES_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      Série {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Matière</label>
-                <select
-                  value={quizSubject}
-                  onChange={(e) => setQuizSubject(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                >
-                  {getSubjectsForSerie(quizSerie).map((sub) => (
-                    <option key={sub} value={sub}>
-                      {sub}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <MultiSeriesSubjectsPicker
+              selectedSeries={quizSeries}
+              onChangeSeries={setQuizSeries}
+              selectedSubjects={quizSubjects}
+              onChangeSubjects={setQuizSubjects}
+            />
 
             <div className="bg-emerald-950/30 border border-emerald-800/40 rounded-xl p-3 space-y-2">
               <label className="block text-xs font-medium text-emerald-300">
@@ -1093,7 +1176,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-white truncate">{qz.title}</p>
                     <p className="text-xs text-slate-400">
-                      Série {qz.serie} • {qz.subject} • {qz.questions?.length || 0} questions
+                      Séries {(qz as Quiz & { series?: string[] }).series?.join(', ') || qz.serie} • {qz.subject} • {qz.questions?.length || 0} questions
                     </p>
                   </div>
                   <button
@@ -1120,36 +1203,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <h3 className="font-semibold text-white">Créer un paquet de flashcards</h3>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Série</label>
-                <select
-                  value={deckSerie}
-                  onChange={(e) => setDeckSerie(e.target.value as Serie)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                >
-                  {SERIES_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      Série {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Matière</label>
-                <select
-                  value={deckSubject}
-                  onChange={(e) => setDeckSubject(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                >
-                  {getSubjectsForSerie(deckSerie).map((sub) => (
-                    <option key={sub} value={sub}>
-                      {sub}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <MultiSeriesSubjectsPicker
+              selectedSeries={deckSeries}
+              onChangeSeries={setDeckSeries}
+              selectedSubjects={deckSubjects}
+              onChangeSubjects={setDeckSubjects}
+            />
 
             <div className="bg-emerald-950/30 border border-emerald-800/40 rounded-xl p-3 space-y-2">
               <label className="block text-xs font-medium text-emerald-300">
@@ -1236,7 +1295,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-white truncate">{d.title}</p>
                     <p className="text-xs text-slate-400">
-                      Série {d.serie} • {d.subject} • {d.cards?.length || 0} cartes
+                      Séries {(d as FlashcardDeck & { series?: string[] }).series?.join(', ') || d.serie} • {d.subject} • {d.cards?.length || 0} cartes
                     </p>
                   </div>
                   <button
