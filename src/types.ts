@@ -118,6 +118,8 @@ export interface Flashcard {
   id?: string;
   front: string;
   back: string;
+  subject?: string;
+  deck_title?: string;
 }
 
 export type FlashcardItem = Flashcard;
