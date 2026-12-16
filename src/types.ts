@@ -1,5 +1,4 @@
 export type Serie = 'S1' | 'S2' | 'S3' | 'L1' | 'L2' | "L'1" | 'G' | 'T';
-
 export type UserRole = 'student' | 'admin';
 
 export type LV1Option =
@@ -22,7 +21,6 @@ export type LV2Option =
   | 'Aucune';
 
 export const ALL_SERIES: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
-
 export const LITERARY_SERIES: Serie[] = ['L1', 'L2', "L'1"];
 
 export const LV1_OPTIONS: LV1Option[] = [
