@@ -321,7 +321,11 @@ export function AudioProvider({
       return;
     }
 
-    await playTrack(nextTrack, list, 0);
+    try {
+      await playTrack(nextTrack, list, 0);
+    } catch {
+      setIsPlaying(false);
+    }
   }, [playTrack]);
 
   const playPrevious = useCallback(async () => {
@@ -423,7 +427,7 @@ export function AudioProvider({
           setIsPlaying(true);
           return;
         } catch {
-          // Afficher le message d'erreur ci-dessous
+          // Afficher l'erreur ci-dessous
         }
       }
       setIsPlaying(false);
