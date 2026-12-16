@@ -163,7 +163,7 @@ export function AudioProvider({
           { onConflict: 'user_id,content_type,content_id' }
         );
       } catch {
-        // Ne pas couper la lecture sur erreur réseau ponctuelle
+        // Ignorer les erreurs réseau ponctuelles
       }
     },
     [profile?.id]
@@ -423,7 +423,7 @@ export function AudioProvider({
           setIsPlaying(true);
           return;
         } catch {
-          // Afficher l'erreur standard ci-dessous
+          // Afficher le message d'erreur ci-dessous
         }
       }
       setIsPlaying(false);
