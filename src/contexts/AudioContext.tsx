@@ -103,35 +103,38 @@ export function AudioProvider({
     queueRef.current = queue;
   }, [queue]);
 
-  const resolveStreamUrl = useCallback(async (track: AudioTrack, forceRefresh = false): Promise<string> => {
-    if (track.audioPath) {
-      const cached = signedUrlCacheRef.current.get(track.audioPath);
-      const now = Date.now();
-      if (!forceRefresh && cached && cached.expiresAt > now + 60_000) {
-        return cached.url;
+  const resolveStreamUrl = useCallback(
+    async (track: AudioTrack, forceRefresh = false): Promise<string> => {
+      if (track.audioPath) {
+        const cached = signedUrlCacheRef.current.get(track.audioPath);
+        const now = Date.now();
+        if (!forceRefresh && cached && cached.expiresAt > now + 60_000) {
+          return cached.url;
+        }
+
+        const { data, error: signErr } = await supabase.storage
+          .from('audios')
+          .createSignedUrl(track.audioPath, 21600);
+
+        if (signErr || !data?.signedUrl) {
+          throw new Error(signErr?.message || 'Impossible de générer le lien audio sécurisé.');
+        }
+
+        signedUrlCacheRef.current.set(track.audioPath, {
+          url: data.signedUrl,
+          expiresAt: now + 21_600_000
+        });
+        return data.signedUrl;
       }
 
-      const { data, error: signErr } = await supabase.storage
-        .from('audios')
-        .createSignedUrl(track.audioPath, 21600);
-
-      if (signErr || !data?.signedUrl) {
-        throw new Error(signErr?.message || 'Impossible de générer le lien audio sécurisé.');
+      if (track.audioUrl) {
+        return track.audioUrl;
       }
 
-      signedUrlCacheRef.current.set(track.audioPath, {
-        url: data.signedUrl,
-        expiresAt: now + 21_600_000
-      });
-      return data.signedUrl;
-    }
-
-    if (track.audioUrl) {
-      return track.audioUrl;
-    }
-
-    throw new Error('Aucune source audio disponible pour cette capsule.');
-  }, []);
+      throw new Error('Aucune source audio disponible pour cette capsule.');
+    },
+    []
+  );
 
   const persistProgress = useCallback(
     async (completed = false) => {
@@ -160,7 +163,7 @@ export function AudioProvider({
           { onConflict: 'user_id,content_type,content_id' }
         );
       } catch {
-        // Ignorer les erreurs réseau ponctuelles pendant la lecture
+        // Ne pas interrompre la lecture si le réseau est instable
       }
     },
     [profile?.id]
@@ -420,7 +423,7 @@ export function AudioProvider({
           setIsPlaying(true);
           return;
         } catch {
-          // Afficher le message d'erreur ci-dessous
+          // Afficher l'erreur ci-dessous
         }
       }
       setIsPlaying(false);
@@ -481,7 +484,7 @@ export function AudioProvider({
       try {
         navigator.mediaSession.setActionHandler(action, handler);
       } catch {
-        // Non supporté sur certains appareils
+        // Ignorer si non supporté sur cet appareil
       }
     }
   }, [playNext, playPrevious, seekTo, skipBy, togglePlayPause]);
