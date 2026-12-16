@@ -1,325 +1,525 @@
-import React, { useMemo, useState } from 'react';
-import {
-  ArrowLeft,
-  Headphones,
-  Play,
-  Pause,
-  ListMusic,
-  Volume2,
-  RotateCcw,
-  RotateCw,
-  SkipBack,
-  SkipForward
-} from 'lucide-react';
-import { lessonToTrack, useAudioState, useAudioTime } from '../contexts/AudioContext';
-import type { AudioLesson, Serie } from '../types';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { supabase } from '../lib/supabase';
+import type { AudioLesson, UserProfile } from '../types';
 
-interface AudioHubProps {
-  lessons: AudioLesson[];
-  serie: Serie;
-  onBackToApp: () => void;
+export interface AudioTrack {
+  id: string;
+  title: string;
+  subject: string;
+  chapter?: string | null;
+  chapterOrder?: number;
+  durationSeconds: number;
+  audioPath?: string | null;
+  audioUrl?: string | null;
+  transcript?: string | null;
+  coverUrl?: string | null;
 }
 
-function formatClock(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return '00:00';
-  const total = Math.floor(sec);
-  const mins = Math.floor(total / 60);
-  const rem = total % 60;
-  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+export interface AudioStateContextValue {
+  currentTrack: AudioTrack | null;
+  queue: AudioTrack[];
+  isPlaying: boolean;
+  isLoading: boolean;
+  playbackRate: number;
+  isExpanded: boolean;
+  error: string | null;
+  playTrack: (track: AudioTrack, newQueue?: AudioTrack[], startAtSeconds?: number) => Promise<void>;
+  togglePlayPause: () => Promise<void>;
+  seekTo: (seconds: number) => void;
+  skipBy: (deltaSeconds: number) => void;
+  setPlaybackRate: (rate: number) => void;
+  playNext: () => Promise<void>;
+  playPrevious: () => Promise<void>;
+  setExpanded: (open: boolean) => void;
+  stopAndClear: () => void;
 }
 
-export function AudioHub({ lessons, serie, onBackToApp }: AudioHubProps) {
-  const {
-    currentTrack,
-    isPlaying,
-    playbackRate,
-    error,
-    playTrack,
-    togglePlayPause,
-    seekTo,
-    skipBy,
-    setPlaybackRate,
-    playNext,
-    playPrevious
-  } = useAudioState();
-  const { currentTime, duration } = useAudioTime();
+export interface AudioTimeContextValue {
+  currentTime: number;
+  duration: number;
+}
 
-  const [selectedSubject, setSelectedSubject] = useState<string>('Toutes');
+export function lessonToTrack(lesson: AudioLesson): AudioTrack {
+  const parsedDuration =
+    typeof lesson.duration_seconds === 'number' && lesson.duration_seconds > 0
+      ? lesson.duration_seconds
+      : 0;
 
-  const serieLessons = useMemo(
-    () =>
-      lessons
-        .filter((l) => l.serie === serie)
-        .sort((a, b) => (a.chapter_order ?? 1) - (b.chapter_order ?? 1)),
-    [lessons, serie]
+  return {
+    id: lesson.id,
+    title: lesson.title,
+    subject: lesson.subject,
+    chapter: lesson.chapter ?? null,
+    chapterOrder: lesson.chapter_order ?? 1,
+    durationSeconds: parsedDuration,
+    audioPath: lesson.audio_path ?? null,
+    audioUrl: lesson.audio_url ?? null,
+    transcript: lesson.transcript ?? null,
+    coverUrl: lesson.cover_url ?? null
+  };
+}
+
+const AudioStateContext = createContext<AudioStateContextValue | null>(null);
+const AudioTimeContext = createContext<AudioTimeContextValue>({ currentTime: 0, duration: 0 });
+
+export function AudioProvider({
+  children,
+  profile
+}: {
+  children: React.ReactNode;
+  profile: UserProfile | null;
+}) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  if (!audioRef.current && typeof Audio !== 'undefined') {
+    const el = new Audio();
+    el.preload = 'metadata';
+    el.crossOrigin = 'anonymous';
+    audioRef.current = el;
+  }
+
+  const [currentTrack, setCurrentTrack] = useState<AudioTrack | null>(null);
+  const [queue, setQueue] = useState<AudioTrack[]>([]);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [playbackRate, setPlaybackRateState] = useState(1);
+  const [isExpanded, setExpanded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  const currentTrackRef = useRef<AudioTrack | null>(null);
+  const queueRef = useRef<AudioTrack[]>([]);
+  const lastSavedSecRef = useRef<number>(0);
+  const listenedAccumulatorRef = useRef<number>(0);
+  const lastTickRef = useRef<number>(0);
+  const signedUrlCacheRef = useRef>(new Map());
+
+  useEffect(() => {
+    currentTrackRef.current = currentTrack;
+  }, [currentTrack]);
+
+  useEffect(() => {
+    queueRef.current = queue;
+  }, [queue]);
+
+  const resolveStreamUrl = useCallback(async (track: AudioTrack, forceRefresh = false): Promise<string> => {
+    if (track.audioPath) {
+      const cached = signedUrlCacheRef.current.get(track.audioPath);
+      const now = Date.now();
+      if (!forceRefresh && cached && cached.expiresAt > now + 60_000) {
+        return cached.url;
+      }
+
+      const { data, error: signErr } = await supabase.storage
+        .from('audios')
+        .createSignedUrl(track.audioPath, 21600);
+
+      if (signErr || !data?.signedUrl) {
+        throw new Error(signErr?.message || 'Impossible de générer le lien audio sécurisé.');
+      }
+
+      signedUrlCacheRef.current.set(track.audioPath, {
+        url: data.signedUrl,
+        expiresAt: now + 21_600_000
+      });
+      return data.signedUrl;
+    }
+
+    if (track.audioUrl) {
+      return track.audioUrl;
+    }
+
+    throw new Error('Aucune source audio disponible pour cette capsule.');
+  }, []);
+
+  const persistProgress = useCallback(
+    async (completed = false) => {
+      const audio = audioRef.current;
+      const track = currentTrackRef.current;
+      if (!audio || !track || !profile?.id) return;
+
+      const pos = Math.floor(audio.currentTime || 0);
+      const deltaListen = Math.round(listenedAccumulatorRef.current);
+      listenedAccumulatorRef.current = 0;
+
+      if (pos === lastSavedSecRef.current && deltaListen === 0 && !completed) return;
+      lastSavedSecRef.current = pos;
+
+      try {
+        await supabase.from('user_progress').upsert(
+          {
+            user_id: profile.id,
+            content_type: 'audio',
+            content_id: track.id,
+            position_seconds: pos,
+            listen_seconds: deltaListen,
+            completed: completed || (audio.duration > 0 && pos >= Math.floor(audio.duration) - 3),
+            last_played_at: new Date().toISOString()
+          },
+          { onConflict: 'user_id,content_type,content_id' }
+        );
+      } catch {
+        // Ignorer les erreurs réseau ponctuelles pendant la lecture
+      }
+    },
+    [profile?.id]
   );
 
-  const subjects = useMemo(() => {
-    const set = new Set<string>(['Toutes']);
-    for (const l of serieLessons) {
-      if (l.subject) set.add(l.subject);
+  const syncMediaSessionPosition = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const dur = audio.duration;
+    if (!Number.isFinite(dur) || dur <= 0) return;
+    const pos = Math.max(0, Math.min(dur, audio.currentTime || 0));
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: dur,
+        playbackRate: audio.playbackRate || 1,
+        position: pos
+      });
+    } catch {
+      // Ignorer si non supporté
     }
-    return Array.from(set);
-  }, [serieLessons]);
+  }, []);
 
-  const visibleLessons = useMemo(() => {
-    if (selectedSubject === 'Toutes') return serieLessons;
-    return serieLessons.filter((l) => l.subject === selectedSubject);
-  }, [serieLessons, selectedSubject]);
+  const playTrack = useCallback(
+    async (track: AudioTrack, newQueue?: AudioTrack[], startAtSeconds?: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
 
-  const tracks = useMemo(() => visibleLessons.map(lessonToTrack), [visibleLessons]);
+      setError(null);
+      setIsLoading(true);
 
-  const totalMinutes = useMemo(() => {
-    const sumSec = serieLessons.reduce((acc, l) => acc + (l.duration_seconds || 0), 0);
-    return Math.max(1, Math.round(sumSec / 60));
-  }, [serieLessons]);
+      await persistProgress(false);
 
-  const handlePlayAll = () => {
-    if (tracks.length === 0) return;
-    playTrack(tracks[0], tracks, 0);
-  };
+      if (newQueue && newQueue.length > 0) {
+        setQueue(newQueue);
+      } else if (!queueRef.current.some((t) => t.id === track.id)) {
+        setQueue((prev) => [track, ...prev]);
+      }
 
-  const activeDuration = duration > 0 ? duration : currentTrack?.durationSeconds || 0;
+      setCurrentTrack(track);
+      lastSavedSecRef.current = 0;
+      listenedAccumulatorRef.current = 0;
+      lastTickRef.current = Date.now();
+
+      try {
+        const url = await resolveStreamUrl(track, false);
+        audio.src = url;
+        audio.playbackRate = playbackRate;
+        audio.load();
+
+        if (typeof startAtSeconds === 'number' && startAtSeconds > 0) {
+          await new Promise<void>((resolve) => {
+            const onLoaded = () => {
+              audio.removeEventListener('loadedmetadata', onLoaded);
+              if (Number.isFinite(audio.duration) && startAtSeconds < audio.duration) {
+                audio.currentTime = startAtSeconds;
+              }
+              resolve();
+            };
+            audio.addEventListener('loadedmetadata', onLoaded);
+          });
+        }
+
+        await audio.play();
+        setIsPlaying(true);
+
+        if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: track.title,
+            artist: `MonBac Sénégal • ${track.subject}`,
+            album: track.chapter || 'Mon Bac Audio',
+            artwork: track.coverUrl
+              ? [
+                  { src: track.coverUrl, sizes: '192x192', type: 'image/png' },
+                  { src: track.coverUrl, sizes: '512x512', type: 'image/png' }
+                ]
+              : []
+          });
+          navigator.mediaSession.playbackState = 'playing';
+        }
+      } catch (err) {
+        setIsPlaying(false);
+        setError(err instanceof Error ? err.message : 'Erreur de lecture audio.');
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [persistProgress, playbackRate, resolveStreamUrl]
+  );
+
+  const togglePlayPause = useCallback(async () => {
+    const audio = audioRef.current;
+    if (!audio || !currentTrackRef.current) return;
+
+    if (audio.paused) {
+      setError(null);
+      try {
+        lastTickRef.current = Date.now();
+        await audio.play();
+        setIsPlaying(true);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Impossible de reprendre la lecture.');
+      }
+    } else {
+      audio.pause();
+      setIsPlaying(false);
+      await persistProgress(false);
+    }
+  }, [persistProgress]);
+
+  const seekTo = useCallback(
+    (seconds: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      const maxDur =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : currentTrackRef.current?.durationSeconds || 0;
+      const clamped = Math.max(0, maxDur > 0 ? Math.min(maxDur, seconds) : Math.max(0, seconds));
+      audio.currentTime = clamped;
+      setCurrentTime(clamped);
+      syncMediaSessionPosition();
+    },
+    [syncMediaSessionPosition]
+  );
+
+  const skipBy = useCallback(
+    (deltaSeconds: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      seekTo((audio.currentTime || 0) + deltaSeconds);
+    },
+    [seekTo]
+  );
+
+  const setPlaybackRate = useCallback(
+    (rate: number) => {
+      setPlaybackRateState(rate);
+      if (audioRef.current) {
+        audioRef.current.playbackRate = rate;
+      }
+      syncMediaSessionPosition();
+    },
+    [syncMediaSessionPosition]
+  );
+
+  const playNext = useCallback(async () => {
+    const track = currentTrackRef.current;
+    const list = queueRef.current;
+    if (!track || list.length === 0) return;
+
+    const idx = list.findIndex((t) => t.id === track.id);
+    const nextTrack = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
+    if (!nextTrack) {
+      setIsPlaying(false);
+      return;
+    }
+
+    await playTrack(nextTrack, list, 0);
+  }, [playTrack]);
+
+  const playPrevious = useCallback(async () => {
+    const audio = audioRef.current;
+    const track = currentTrackRef.current;
+    const list = queueRef.current;
+    if (!audio || !track || list.length === 0) return;
+
+    if (audio.currentTime > 4) {
+      seekTo(0);
+      return;
+    }
+
+    const idx = list.findIndex((t) => t.id === track.id);
+    const prevTrack = idx > 0 ? list[idx - 1] : null;
+    if (prevTrack) {
+      await playTrack(prevTrack, list, 0);
+    } else {
+      seekTo(0);
+    }
+  }, [playTrack, seekTo]);
+
+  const stopAndClear = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+    setCurrentTrack(null);
+    setIsPlaying(false);
+    setExpanded(false);
+    setCurrentTime(0);
+    setDuration(0);
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'none';
+    }
+  }, []);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const handleTimeUpdate = () => {
+      const now = Date.now();
+      if (!audio.paused && lastTickRef.current > 0) {
+        const elapsedSec = (now - lastTickRef.current) / 1000;
+        if (elapsedSec > 0 && elapsedSec < 5) {
+          listenedAccumulatorRef.current += elapsedSec;
+        }
+      }
+      lastTickRef.current = now;
+      setCurrentTime(audio.currentTime || 0);
+    };
+
+    const handleLoadedMetadata = () => {
+      const dur =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : currentTrackRef.current?.durationSeconds || 0;
+      setDuration(dur);
+      syncMediaSessionPosition();
+    };
+
+    const handlePlay = () => {
+      lastTickRef.current = Date.now();
+      setIsPlaying(true);
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'playing';
+      }
+      syncMediaSessionPosition();
+    };
+
+    const handlePause = () => {
+      setIsPlaying(false);
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'paused';
+      }
+      syncMediaSessionPosition();
+      persistProgress(false);
+    };
+
+    const handleEnded = async () => {
+      setIsPlaying(false);
+      await persistProgress(true);
+      await playNext();
+    };
+
+    const handleError = async () => {
+      const track = currentTrackRef.current;
+      if (track?.audioPath) {
+        const resumeAt = audio.currentTime || 0;
+        try {
+          const freshUrl = await resolveStreamUrl(track, true);
+          audio.src = freshUrl;
+          audio.load();
+          audio.currentTime = resumeAt;
+          await audio.play();
+          setIsPlaying(true);
+          return;
+        } catch {
+          // Afficher le message d'erreur ci-dessous
+        }
+      }
+      setIsPlaying(false);
+      setError('Interruption du flux audio. Vérifie ta connexion puis réessaie.');
+    };
+
+    audio.addEventListener('timeupdate', handleTimeUpdate);
+    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+    audio.addEventListener('play', handlePlay);
+    audio.addEventListener('pause', handlePause);
+    audio.addEventListener('ended', handleEnded);
+    audio.addEventListener('error', handleError);
+
+    return () => {
+      audio.removeEventListener('timeupdate', handleTimeUpdate);
+      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      audio.removeEventListener('play', handlePlay);
+      audio.removeEventListener('pause', handlePause);
+      audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('error', handleError);
+    };
+  }, [persistProgress, playNext, resolveStreamUrl, syncMediaSessionPosition]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (audioRef.current && !audioRef.current.paused) {
+        persistProgress(false);
+      }
+    }, 10_000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        persistProgress(false);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [persistProgress]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+
+    const actions: [MediaSessionAction, MediaSessionActionHandler | null][] = [
+      ['play', () => { togglePlayPause(); }],
+      ['pause', () => { togglePlayPause(); }],
+      ['seekbackward', (d) => { skipBy(-(d.seekOffset || 15)); }],
+      ['seekforward', (d) => { skipBy(d.seekOffset || 15); }],
+      ['seekto', (d) => { if (typeof d.seekTime === 'number') seekTo(d.seekTime); }],
+      ['previoustrack', () => { playPrevious(); }],
+      ['nexttrack', () => { playNext(); }]
+    ];
+
+    for (const [action, handler] of actions) {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler);
+      } catch {
+        // Non supporté sur certains appareils
+      }
+    }
+  }, [playNext, playPrevious, seekTo, skipBy, togglePlayPause]);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 pb-28">
-      {/* Barre supérieure dédiée Mon Bac Audio */}
-      <div className="sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/80">
-        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onBackToApp}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 transition"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Retour MonBac</span>
-          </button>
-
-          <div className="flex items-center gap-2">
-            <Headphones className="w-4 h-4 text-emerald-400" />
-            <span className="font-bold text-sm text-white">Mon Bac Audio</span>
-            <span className="px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-800/60 text-[11px] font-semibold">
-              Série {serie}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-4xl mx-auto px-4 py-5 space-y-6">
-        {/* Carte Studio / Playlist */}
-        <section className="bg-gradient-to-br from-emerald-950/75 via-slate-900 to-slate-900 border border-emerald-800/40 rounded-3xl p-5 space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                Studio d’écoute • Série {serie}
-              </p>
-              <h1 className="text-xl sm:text-2xl font-extrabold text-white">
-                Révise à l’oreille, même écran éteint
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-300">
-                {serieLessons.length} capsule{serieLessons.length > 1 ? 's' : ''} • ~{totalMinutes} min • La lecture continue quand tu retournes aux cours.
-              </p>
-            </div>
-            <div className="w-12 h-12 rounded-2xl bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
-              <Volume2 className="w-6 h-6" />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              disabled={tracks.length === 0}
-              onClick={handlePlayAll}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs sm:text-sm font-semibold transition"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              <span>Tout écouter</span>
-            </button>
-
-            <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-xl p-1">
-              {[1, 1.25, 1.5].map((rate) => (
-                <button
-                  key={rate}
-                  type="button"
-                  onClick={() => setPlaybackRate(rate)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
-                    playbackRate === rate
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {rate}x
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Console de contrôle si une piste est active */}
-          {currentTrack && (
-            <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[11px] text-emerald-400 font-medium truncate">
-                    {currentTrack.subject}
-                  </p>
-                  <p className="text-sm font-bold text-white truncate">{currentTrack.title}</p>
-                </div>
-                <span className="text-xs font-mono text-slate-400 shrink-0">
-                  {formatClock(currentTime)} / {formatClock(activeDuration)}
-                </span>
-              </div>
-
-              <input
-                type="range"
-                min={0}
-                max={activeDuration > 0 ? activeDuration : 100}
-                step={1}
-                value={Math.min(currentTime, activeDuration > 0 ? activeDuration : 100)}
-                onChange={(e) => seekTo(Number(e.target.value))}
-                aria-label="Position de lecture"
-                className="w-full accent-emerald-500 cursor-pointer"
-              />
-
-              <div className="flex items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={playPrevious}
-                  title="Piste précédente"
-                  className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200"
-                >
-                  <SkipBack className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => skipBy(-15)}
-                  title="Reculer de 15 secondes"
-                  className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={togglePlayPause}
-                  aria-label={isPlaying ? 'Pause' : 'Lecture'}
-                  className="w-11 h-11 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg"
-                >
-                  {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => skipBy(15)}
-                  title="Avancer de 15 secondes"
-                  className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200"
-                >
-                  <RotateCw className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={playNext}
-                  title="Piste suivante"
-                  className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200"
-                >
-                  <SkipForward className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {error && (
-            <p className="text-xs text-red-300 bg-red-950/60 border border-red-800/60 rounded-xl px-3 py-2">
-              {error}
-            </p>
-          )}
-        </section>
-
-        {/* Filtres par matière */}
-        <section className="flex items-center gap-2 overflow-x-auto pb-1">
-          {subjects.map((subj) => {
-            const active = selectedSubject === subj;
-            return (
-              <button
-                key={subj}
-                type="button"
-                onClick={() => setSelectedSubject(subj)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border transition ${
-                  active
-                    ? 'bg-emerald-600 border-emerald-500 text-white'
-                    : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
-                }`}
-              >
-                {subj}
-              </button>
-            );
-          })}
-        </section>
-
-        {/* Liste des capsules */}
-        <section className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-            <ListMusic className="w-4 h-4 text-emerald-400" />
-            <span>Capsules audio ({visibleLessons.length})</span>
-          </div>
-
-          {visibleLessons.length === 0 ? (
-            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 text-center text-sm text-slate-400">
-              Aucune capsule audio publiée pour cette série ou matière.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {visibleLessons.map((lesson, idx) => {
-                const track = tracks[idx];
-                const isCurrent = currentTrack?.id === lesson.id;
-                const activeNow = isCurrent && isPlaying;
-
-                return (
-                  <div
-                    key={lesson.id}
-                    className={`flex items-center justify-between gap-3 rounded-2xl p-3.5 border transition ${
-                      isCurrent
-                        ? 'bg-emerald-950/35 border-emerald-700/60'
-                        : 'bg-slate-900/75 border-slate-800 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[11px] font-medium text-emerald-400 truncate">
-                        {lesson.subject}
-                        {lesson.chapter ? ` • ${lesson.chapter}` : ''}
-                      </p>
-                      <h2 className="font-semibold text-white text-sm truncate">{lesson.title}</h2>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {lesson.duration || formatClock(lesson.duration_seconds || 0)}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (isCurrent) {
-                          togglePlayPause();
-                        } else {
-                          playTrack(track, tracks, 0);
-                        }
-                      }}
-                      className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition ${
-                        activeNow
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                      }`}
-                      aria-label={activeNow ? 'Mettre en pause' : 'Lire la capsule'}
-                    >
-                      {activeNow ? (
-                        <Pause className="w-4 h-4" />
-                      ) : (
-                        <Play className="w-4 h-4 fill-current ml-0.5" />
-                      )}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </div>
-    </div>
+    <AudioStateContext.Provider
+      value={{
+        currentTrack,
+        queue,
+        isPlaying,
+        isLoading,
+        playbackRate,
+        isExpanded,
+        error,
+        playTrack,
+        togglePlayPause,
+        seekTo,
+        skipBy,
+        setPlaybackRate,
+        playNext,
+        playPrevious,
+        setExpanded,
+        stopAndClear
+      }}
+    >
+      <AudioTimeContext.Provider value={{ currentTime, duration }}>
+        {children}
+      </AudioTimeContext.Provider>
+    </AudioStateContext.Provider>
   );
+}
+
+export function useAudioState() {
+  const ctx = useContext(AudioStateContext);
+  if (!ctx) throw new Error('useAudioState doit être utilisé dans AudioProvider');
+  return ctx;
+}
+
+export function useAudioTime() {
+  return useContext(AudioTimeContext);
 }
