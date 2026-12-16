@@ -163,7 +163,7 @@ export function AudioProvider({
           { onConflict: 'user_id,content_type,content_id' }
         );
       } catch {
-        // Ne pas interrompre la lecture si le réseau est instable
+        // Ignorer les erreurs réseau ponctuelles
       }
     },
     [profile?.id]
@@ -423,7 +423,7 @@ export function AudioProvider({
           setIsPlaying(true);
           return;
         } catch {
-          // Afficher l'erreur ci-dessous
+          // Afficher le message d'erreur ci-dessous
         }
       }
       setIsPlaying(false);
@@ -484,7 +484,7 @@ export function AudioProvider({
       try {
         navigator.mediaSession.setActionHandler(action, handler);
       } catch {
-        // Ignorer si non supporté sur cet appareil
+        // Ignorer si non supporté
       }
     }
   }, [playNext, playPrevious, seekTo, skipBy, togglePlayPause]);
