@@ -16,6 +16,7 @@ import {
   Save,
   GraduationCap,
   ArrowRight,
+  ArrowLeft,
   ChevronRight,
   CheckCircle2,
   X
@@ -82,6 +83,85 @@ function matchesSerie(item: { serie?: string; series?: string[] }, selectedSerie
     return item.series.includes(selectedSerie);
   }
   return item.serie === selectedSerie;
+}
+
+/**
+ * Nettoie un éventuel message d'accueil incomplet où des variables vides
+ * laissent des trous comme "Bonjour   ! Je suis   ," ou "(   )."
+ */
+function sanitizeTaniaGreeting(text: string, serieLabel: string): string {
+  return text
+    .replace(/\s+!\s+Je suis\s+,/g, ' ! Je suis Tania,')
+    .replace(/\(\s*\)/g, `(Série ${serieLabel})`)
+    .replace(/envoie une\s+sur laquelle/gi, "envoie une photo d'exercice sur laquelle")
+    .replace(/[ \t]{2,}/g, ' ');
+}
+
+function TaniaWorkspace({
+  profile,
+  selectedSerie,
+  onBackHome
+}: {
+  profile: UserProfile | null;
+  selectedSerie: Serie;
+  onBackHome: () => void;
+}) {
+  const safeSerie: Serie = selectedSerie || profile?.serie || 'S1';
+  const safeProfile: UserProfile | null = profile
+    ? {
+        ...profile,
+        first_name: profile.first_name?.trim() || 'Élève',
+        serie: safeSerie
+      }
+    : null;
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let node: Node | null;
+      while ((node = walker.nextNode())) {
+        if (node.nodeValue && (node.nodeValue.includes('Je suis') || node.nodeValue.includes('sur laquelle'))) {
+          const cleaned = sanitizeTaniaGreeting(node.nodeValue, safeSerie);
+          if (cleaned !== node.nodeValue) {
+            node.nodeValue = cleaned;
+          }
+        }
+      }
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [safeSerie]);
+
+  return (
+    <div className="min-h-screen sm:min-h-0 flex flex-col bg-slate-950 text-slate-100">
+      {/* Barre de navigation mobile visible et contrastée */}
+      <div className="sm:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 bg-slate-900 border-b border-slate-800 shadow-sm">
+        <button
+          type="button"
+          onClick={onBackHome}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Accueil</span>
+        </button>
+
+        <div className="flex items-center gap-1.5">
+          <Sparkles className="w-4 h-4 text-emerald-400" />
+          <span className="text-sm font-bold text-white">Tania IA</span>
+          <span className="px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-700/50 text-[11px] font-semibold">
+            {safeSerie}
+          </span>
+        </div>
+
+        <ThemeToggle />
+      </div>
+
+      <div className="flex-1">
+        <TaniaChat profile={safeProfile} />
+      </div>
+    </div>
+  );
 }
 
 function AuthenticatedAppShell({
@@ -273,7 +353,7 @@ function AuthenticatedAppShell({
       ) : (
         <div
           className={`min-h-screen bg-slate-950 text-slate-100 ${
-            isMobileChatView ? 'pb-20 sm:pb-16' : 'pb-28 sm:pb-16'
+            isMobileChatView ? 'pb-16 sm:pb-16' : 'pb-28 sm:pb-16'
           }`}
         >
           <header
@@ -865,18 +945,11 @@ function AuthenticatedAppShell({
             )}
 
             {section === 'tania' && (
-              <div className="space-y-2">
-                <div className="sm:hidden flex items-center justify-between px-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setSection('dashboard')}
-                    className="text-xs font-medium text-emerald-400 hover:underline"
-                  >
-                    ← Retour à l’accueil
-                  </button>
-                </div>
-                <TaniaChat profile={profile} />
-              </div>
+              <TaniaWorkspace
+                profile={profile}
+                selectedSerie={selectedSerie}
+                onBackHome={() => setSection('dashboard')}
+              />
             )}
 
             {section === 'account' && profile && (
