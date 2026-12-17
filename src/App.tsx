@@ -22,14 +22,19 @@ import {
   X
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
-import type {
-  Annale,
-  AudioLesson,
-  Course,
-  FlashcardDeck,
-  Quiz,
-  Serie,
-  UserProfile
+import {
+  LITERARY_SERIES,
+  LV1_OPTIONS,
+  LV2_OPTIONS,
+  type Annale,
+  type AudioLesson,
+  type Course,
+  type FlashcardDeck,
+  type LV1,
+  type LV2,
+  type Quiz,
+  type Serie,
+  type UserProfile
 } from './types';
 import { TaniaChat } from './components/TaniaChat';
 import { AdminDashboard } from './components/AdminDashboard';
@@ -158,10 +163,16 @@ function belongsToSubject(courseSubject: string, targetSubject: string): boolean
   if (a === b || a.includes(b) || b.includes(a)) return true;
   if (b.includes('svt') && (a.includes('sciences de la vie') || a.includes('svt'))) return true;
   if (b.includes('philo') && a.includes('philosophie')) return true;
-  if (b.includes('histoire') && (a.includes('histoire') || a.includes('géographie') || a.includes('geographie'))) {
+  if (
+    b.includes('histoire') &&
+    (a.includes('histoire') || a.includes('géographie') || a.includes('geographie'))
+  ) {
     return true;
   }
-  if (b.includes('gestion') && (a.includes('gestion') || a.includes('comptabilité') || a.includes('comptabilite'))) {
+  if (
+    b.includes('gestion') &&
+    (a.includes('gestion') || a.includes('comptabilité') || a.includes('comptabilite'))
+  ) {
     return true;
   }
   return false;
@@ -210,6 +221,8 @@ function AuthenticatedAppShell({
   const [editLastName, setEditLastName] = useState(profile?.last_name || '');
   const [editPhone, setEditPhone] = useState(profile?.phone || '');
   const [editSerie, setEditSerie] = useState<Serie>(profile?.serie || 'S1');
+  const [editLv1, setEditLv1] = useState<LV1>((profile?.lv1 as LV1) || 'Anglais');
+  const [editLv2, setEditLv2] = useState<LV2>((profile?.lv2 as LV2) || 'Espagnol');
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -276,6 +289,8 @@ function AuthenticatedAppShell({
       setEditLastName(profile.last_name || '');
       setEditPhone(profile.phone || '');
       setEditSerie(profile.serie || 'S1');
+      setEditLv1((profile.lv1 as LV1) || 'Anglais');
+      setEditLv2((profile.lv2 as LV2) || 'Espagnol');
     }
   }, [profile]);
 
@@ -301,6 +316,7 @@ function AuthenticatedAppShell({
     setSavingProfile(true);
     setStatusNote(null);
     try {
+      const isLiterary = LITERARY_SERIES.includes(editSerie);
       const { error } = await supabase
         .from('profiles')
         .update({
@@ -308,6 +324,8 @@ function AuthenticatedAppShell({
           last_name: editLastName.trim(),
           phone: editPhone.trim() || null,
           serie: editSerie,
+          lv1: isLiterary ? editLv1 : null,
+          lv2: isLiterary ? editLv2 : null,
           updated_at: new Date().toISOString()
         })
         .eq('id', profile.id);
@@ -335,7 +353,10 @@ function AuthenticatedAppShell({
     ];
     const extraSubjects = serieCourses
       .map((c) => c.subject?.trim())
-      .filter((subj): subj is string => Boolean(subj) && !baseSubjects.some((b) => belongsToSubject(subj, b)));
+      .filter(
+        (subj): subj is string =>
+          Boolean(subj) && !baseSubjects.some((b) => belongsToSubject(subj, b))
+      );
 
     return Array.from(new Set([...baseSubjects, ...extraSubjects]));
   }, [selectedSerie, serieCourses]);
@@ -1200,7 +1221,12 @@ function AuthenticatedAppShell({
                       <p className="font-semibold text-white text-base">
                         {profile.first_name} {profile.last_name}
                       </p>
-                      <p className="text-sm text-emerald-300 font-medium">Série {profile.serie}</p>
+                      <p className="text-sm text-emerald-300 font-medium">
+                        Série {profile.serie}
+                        {LITERARY_SERIES.includes(profile.serie) && (profile.lv1 || profile.lv2)
+                          ? ` • LV1 : ${profile.lv1 || '—'} / LV2 : ${profile.lv2 || '—'}`
+                          : ''}
+                      </p>
                       <p className="text-sm text-slate-300">
                         {profile.phone ? profile.phone : 'Non renseigné'}
                       </p>
@@ -1282,6 +1308,38 @@ function AuthenticatedAppShell({
                         </select>
                       </div>
                     </div>
+                    {LITERARY_SERIES.includes(editSerie) && (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">LV1</label>
+                          <select
+                            value={editLv1}
+                            onChange={(e) => setEditLv1(e.target.value as LV1)}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                          >
+                            {LV1_OPTIONS.map((lang) => (
+                              <option key={lang} value={lang}>
+                                {lang}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">LV2</label>
+                          <select
+                            value={editLv2}
+                            onChange={(e) => setEditLv2(e.target.value as LV2)}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                          >
+                            {LV2_OPTIONS.map((lang) => (
+                              <option key={lang} value={lang}>
+                                {lang}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
                     <div className="flex gap-2 pt-2">
                       <button
                         type="submit"
@@ -1380,6 +1438,8 @@ export function App() {
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
   const [signupSerie, setSignupSerie] = useState<Serie>('S1');
+  const [signupLv1, setSignupLv1] = useState<LV1>('Anglais');
+  const [signupLv2, setSignupLv2] = useState<LV2>('Espagnol');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -1464,6 +1524,7 @@ export function App() {
         });
         if (error) throw error;
       } else {
+        const isLiterary = LITERARY_SERIES.includes(signupSerie);
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -1472,7 +1533,9 @@ export function App() {
               first_name: firstName.trim(),
               last_name: lastName.trim(),
               phone: phone.trim() || null,
-              serie: signupSerie
+              serie: signupSerie,
+              lv1: isLiterary ? signupLv1 : null,
+              lv2: isLiterary ? signupLv2 : null
             }
           }
         });
@@ -1485,6 +1548,8 @@ export function App() {
             last_name: lastName.trim(),
             phone: phone.trim() || null,
             serie: signupSerie,
+            lv1: isLiterary ? signupLv1 : null,
+            lv2: isLiterary ? signupLv2 : null,
             role: 'student'
           });
         }
@@ -1772,6 +1837,39 @@ export function App() {
                         </select>
                       </div>
                     </div>
+
+                    {LITERARY_SERIES.includes(signupSerie) && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">LV1</label>
+                          <select
+                            value={signupLv1}
+                            onChange={(e) => setSignupLv1(e.target.value as LV1)}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                          >
+                            {LV1_OPTIONS.map((lang) => (
+                              <option key={lang} value={lang}>
+                                {lang}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">LV2</label>
+                          <select
+                            value={signupLv2}
+                            onChange={(e) => setSignupLv2(e.target.value as LV2)}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                          >
+                            {LV2_OPTIONS.map((lang) => (
+                              <option key={lang} value={lang}>
+                                {lang}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
 
