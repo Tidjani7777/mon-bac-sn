@@ -20,6 +20,15 @@ interface AudioHubProps {
   onBackToApp: () => void;
 }
 
+type AudioLessonWithSeries = AudioLesson & { series?: string[] };
+
+function matchesAudioSerie(lesson: AudioLessonWithSeries, serie: Serie): boolean {
+  if (Array.isArray(lesson.series) && lesson.series.length > 0) {
+    return lesson.series.includes(serie);
+  }
+  return lesson.serie === serie;
+}
+
 function formatClock(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '00:00';
   const total = Math.floor(sec);
@@ -49,7 +58,7 @@ export function AudioHub({ lessons, serie, onBackToApp }: AudioHubProps) {
   const serieLessons = useMemo(
     () =>
       lessons
-        .filter((l) => l.serie === serie)
+        .filter((l) => matchesAudioSerie(l as AudioLessonWithSeries, serie))
         .sort((a, b) => (a.chapter_order ?? 1) - (b.chapter_order ?? 1)),
     [lessons, serie]
   );
@@ -82,16 +91,16 @@ export function AudioHub({ lessons, serie, onBackToApp }: AudioHubProps) {
   const activeDuration = duration > 0 ? duration : currentTrack?.durationSeconds || 0;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 pb-28">
+    <div className="min-h-screen bg-slate-950 text-slate-100 pb-36">
       <div className="sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/80">
         <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBackToApp}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-white transition"
           >
             <ArrowLeft className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Retour MonBac</span>
+            <span>Retour</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -115,7 +124,7 @@ export function AudioHub({ lessons, serie, onBackToApp }: AudioHubProps) {
                 Révise à l’oreille, même écran éteint
               </h1>
               <p className="text-xs sm:text-sm text-slate-300">
-                {serieLessons.length} capsule{serieLessons.length > 1 ? 's' : ''} • ~{totalMinutes} min • La lecture continue quand tu retournes aux cours.
+                {serieLessons.length} capsule{serieLessons.length > 1 ? 's' : ''} • ~{totalMinutes} min • La lecture continue quand tu quittes l’écran audio.
               </p>
             </div>
             <div className="w-12 h-12 rounded-2xl bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
@@ -200,7 +209,11 @@ export function AudioHub({ lessons, serie, onBackToApp }: AudioHubProps) {
                   aria-label={isPlaying ? 'Pause' : 'Lecture'}
                   className="w-11 h-11 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg"
                 >
-                  {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
+                  {isPlaying ? (
+                    <Pause className="w-5 h-5" />
+                  ) : (
+                    <Play className="w-5 h-5 fill-current ml-0.5" />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -292,7 +305,7 @@ export function AudioHub({ lessons, serie, onBackToApp }: AudioHubProps) {
                         if (isCurrent) {
                           togglePlayPause();
                         } else {
-                          playTrack(track, tracks, 0);
+                          playTrack(track, tracks, idx);
                         }
                       }}
                       className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition ${
