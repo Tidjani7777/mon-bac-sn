@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
   ArrowLeft,
@@ -61,8 +61,16 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
   const [sending, setSending] = useState(false);
   const [remainingQuota, setRemainingQuota] = useState<number | null>(null);
 
+  const [viewportStyle, setViewportStyle] = useState<React.CSSProperties>({});
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    requestAnimationFrame(() => {
+      bottomRef.current?.scrollIntoView({ behavior, block: 'end' });
+    });
+  }, []);
 
   useEffect(() => {
     getRemainingTaniaQuota().then((q) => {
@@ -71,8 +79,52 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
   }, []);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, sending]);
+    scrollToBottom('smooth');
+  }, [messages, sending, scrollToBottom]);
+
+  // Synchronisation exacte avec le clavier mobile (Android Chrome & iOS Safari)
+  useEffect(() => {
+    const isMobile = () => window.innerWidth < 640;
+    const prevBodyOverflow = document.body.style.overflow;
+
+    const updateViewport = () => {
+      if (!isMobile()) {
+        setViewportStyle({});
+        document.body.style.overflow = prevBodyOverflow;
+        return;
+      }
+
+      document.body.style.overflow = 'hidden';
+
+      const vv = window.visualViewport;
+      if (vv) {
+        setViewportStyle({
+          height: `${vv.height}px`,
+          top: `${vv.offsetTop}px`
+        });
+      } else {
+        setViewportStyle({
+          height: '100dvh',
+          top: '0px'
+        });
+      }
+
+      scrollToBottom('auto');
+    };
+
+    updateViewport();
+
+    window.addEventListener('resize', updateViewport);
+    window.visualViewport?.addEventListener('resize', updateViewport);
+    window.visualViewport?.addEventListener('scroll', updateViewport);
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      window.removeEventListener('resize', updateViewport);
+      window.visualViewport?.removeEventListener('resize', updateViewport);
+      window.visualViewport?.removeEventListener('scroll', updateViewport);
+    };
+  }, [scrollToBottom]);
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -130,7 +182,7 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
 
     const nextHistory: ChatMessage[] = [
       ...messages
-        .filter((m) => m.id !== 'welcome' && !m.isError)
+        .filter((m) => m.id !== 'welcome' && m.id !== 'welcome-reset' && !m.isError)
         .slice(-10)
         .map((m) => ({ role: m.role, content: m.content })),
       {
@@ -203,7 +255,11 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-7rem)] sm:h-[calc(100vh-11rem)] bg-slate-950 sm:bg-slate-900 sm:border sm:border-slate-800 sm:rounded-2xl overflow-hidden">
+    <div
+      style={viewportStyle}
+      className="fixed left-0 right-0 top-0 z-40 flex flex-col h-[100dvh] sm:static sm:z-auto sm:h-[calc(100vh-11rem)] bg-slate-950 sm:bg-slate-900 sm:border sm:border-slate-800 sm:rounded-2xl overflow-hidden"
+    >
+      {/* En-tête fixe */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-900 border-b border-slate-800 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           {onBack && (
@@ -211,7 +267,7 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
               type="button"
               onClick={onBack}
               aria-label="Retour"
-              className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200"
+              className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -222,7 +278,7 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="font-bold text-white text-sm truncate">Tania IA</h2>
-              <span className="px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-700/40 text-[10px] font-semibold">
+              <span className="px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-700/40 text-[10px] font-semibold shrink-0">
                 Série {selectedSerie}
               </span>
             </div>
@@ -238,12 +294,13 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
           type="button"
           onClick={handleClearChat}
           title="Effacer la conversation"
-          className="p-2 rounded-xl text-slate-400 hover:text-red-300 hover:bg-slate-800 transition"
+          className="p-2 rounded-xl text-slate-400 hover:text-red-300 hover:bg-slate-800 transition shrink-0"
         >
           <Trash2 className="w-4 h-4" />
         </button>
       </div>
 
+      {/* Sélecteur de matière */}
       <div className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-900/60 border-b border-slate-800/70 overflow-x-auto shrink-0">
         {SUBJECT_SUGGESTIONS.map((subj) => {
           const active = selectedSubject === subj;
@@ -264,7 +321,8 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
         })}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3.5 py-4 space-y-3.5">
+      {/* Zone de messages défilable */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-4 space-y-3.5">
         {messages.map((msg) => {
           const isUser = msg.role === 'user';
           return (
@@ -316,9 +374,10 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
             </div>
           </div>
         )}
-        <div ref={bottomRef} />
+        <div ref={bottomRef} className="h-1" />
       </div>
 
+      {/* Aperçu image avant envoi */}
       {imageBase64 && (
         <div className="px-3.5 py-2 bg-slate-900 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -343,11 +402,14 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
         </div>
       )}
 
+      {/* Barre de saisie fixe au-dessus du clavier */}
       <form
         onSubmit={handleSend}
-        className="p-3 bg-slate-900 border-t border-slate-800 flex items-center gap-2 shrink-0"
+        className="p-3 bg-slate-900 border-t border-slate-800 flex items-center gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
         <input
+          id="tania-image-input"
+          name="taniaImage"
           ref={fileInputRef}
           type="file"
           accept="image/*"
@@ -369,9 +431,11 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          onFocus={() => setTimeout(() => scrollToBottom('smooth'), 150)}
           placeholder="Message à Tania..."
           disabled={sending}
-          className="flex-1 bg-slate-950 border border-slate-800 focus:border-emerald-600 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none"
+          autoComplete="off"
+          className="flex-1 min-w-0 bg-slate-950 border border-slate-800 focus:border-emerald-600 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none"
         />
 
         <button
