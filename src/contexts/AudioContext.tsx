@@ -31,7 +31,7 @@ export interface AudioStateContextValue {
   playNext: () => Promise<void>;
   playPrevious: () => Promise<void>;
   setExpanded: (open: boolean) => void;
-  stopAndClear: () => void;
+  stopAndClear: () => Promise<void>;
 }
 
 export interface AudioTimeContextValue {
@@ -90,6 +90,7 @@ export function AudioProvider({
 
   const currentTrackRef = useRef<AudioTrack | null>(null);
   const queueRef = useRef<AudioTrack[]>([]);
+  const pendingSeekRef = useRef<number | null>(null);
   const lastSavedSecRef = useRef<number>(0);
   const listenedAccumulatorRef = useRef<number>(0);
   const lastTickRef = useRef<number>(0);
@@ -169,8 +170,14 @@ export function AudioProvider({
         setQueue((prev) => [track, ...prev]);
       }
 
+      const initialSeek =
+        typeof startAtSeconds === 'number' && startAtSeconds > 0 ? startAtSeconds : 0;
+      pendingSeekRef.current = initialSeek > 0 ? initialSeek : null;
+
       setCurrentTrack(track);
-      lastSavedSecRef.current = 0;
+      setCurrentTime(initialSeek);
+      setDuration(track.durationSeconds || 0);
+      lastSavedSecRef.current = Math.floor(initialSeek);
       listenedAccumulatorRef.current = 0;
       lastTickRef.current = Date.now();
 
@@ -180,8 +187,9 @@ export function AudioProvider({
         audio.playbackRate = playbackRate;
         audio.load();
 
-        if (typeof startAtSeconds === 'number' && startAtSeconds > 0) {
-          audio.currentTime = startAtSeconds;
+        if (audio.readyState >= 1 && pendingSeekRef.current !== null) {
+          audio.currentTime = pendingSeekRef.current;
+          pendingSeekRef.current = null;
         }
 
         await audio.play();
@@ -219,8 +227,13 @@ export function AudioProvider({
   const seekTo = useCallback((seconds: number) => {
     const audio = audioRef.current;
     if (!audio) return;
-    const clamped = Math.max(0, seconds);
-    audio.currentTime = clamped;
+    const maxDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Infinity;
+    const clamped = Math.max(0, Math.min(seconds, maxDur));
+    if (audio.readyState >= 1) {
+      audio.currentTime = clamped;
+    } else {
+      pendingSeekRef.current = clamped;
+    }
     setCurrentTime(clamped);
   }, []);
 
@@ -274,7 +287,9 @@ export function AudioProvider({
     }
   }, [playTrack, seekTo]);
 
-  const stopAndClear = useCallback(() => {
+  const stopAndClear = useCallback(async () => {
+    await persistProgress(false);
+    pendingSeekRef.current = null;
     const audio = audioRef.current;
     if (audio) {
       audio.pause();
@@ -286,7 +301,7 @@ export function AudioProvider({
     setExpanded(false);
     setCurrentTime(0);
     setDuration(0);
-  }, []);
+  }, [persistProgress]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -305,6 +320,11 @@ export function AudioProvider({
     };
 
     const onLoadedMetadata = () => {
+      if (pendingSeekRef.current !== null) {
+        audio.currentTime = pendingSeekRef.current;
+        setCurrentTime(pendingSeekRef.current);
+        pendingSeekRef.current = null;
+      }
       const dur =
         Number.isFinite(audio.duration) && audio.duration > 0
           ? audio.duration
