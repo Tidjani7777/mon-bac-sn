@@ -7,6 +7,14 @@ interface MiniAudioPlayerProps {
   hasBottomNav?: boolean;
 }
 
+function formatShortClock(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '00:00';
+  const total = Math.floor(sec);
+  const mins = Math.floor(total / 60);
+  const rem = total % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
 export function MiniAudioPlayer({ onOpenAudioHub, hasBottomNav = true }: MiniAudioPlayerProps) {
   const { currentTrack, isPlaying, togglePlayPause, skipBy, stopAndClear } = useAudioState();
   const { currentTime, duration } = useAudioTime();
@@ -24,7 +32,10 @@ export function MiniAudioPlayer({ onOpenAudioHub, hasBottomNav = true }: MiniAud
     >
       <div className="max-w-2xl mx-auto pointer-events-auto bg-slate-900/95 backdrop-blur-md border border-emerald-700/50 rounded-2xl shadow-2xl overflow-hidden">
         <div className="h-1 bg-slate-800 w-full">
-          <div className="h-full bg-emerald-500 transition-all duration-200" style={{ width: `${pct}%` }} />
+          <div
+            className="h-full bg-emerald-500 transition-all duration-200"
+            style={{ width: `${pct}%` }}
+          />
         </div>
 
         <div className="px-3 py-2.5 flex items-center justify-between gap-2.5">
@@ -39,7 +50,10 @@ export function MiniAudioPlayer({ onOpenAudioHub, hasBottomNav = true }: MiniAud
             <div className="min-w-0">
               <p className="text-xs font-bold text-white truncate">{currentTrack.title}</p>
               <p className="text-[11px] text-emerald-400 truncate">
-                {currentTrack.subject} • Appuie pour ouvrir le studio
+                {currentTrack.subject}
+                {totalDur > 0
+                  ? ` • ${formatShortClock(currentTime)} / ${formatShortClock(totalDur)}`
+                  : ' • Ouvrir le studio'}
               </p>
             </div>
           </button>
@@ -49,15 +63,15 @@ export function MiniAudioPlayer({ onOpenAudioHub, hasBottomNav = true }: MiniAud
               type="button"
               onClick={() => skipBy(15)}
               title="+15 secondes"
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200"
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
             >
               <RotateCw className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={togglePlayPause}
+              onClick={() => void togglePlayPause()}
               aria-label={isPlaying ? 'Pause' : 'Lecture'}
-              className="w-9 h-9 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center"
+              className="w-9 h-9 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center transition"
             >
               {isPlaying ? (
                 <Pause className="w-4 h-4" />
@@ -67,9 +81,9 @@ export function MiniAudioPlayer({ onOpenAudioHub, hasBottomNav = true }: MiniAud
             </button>
             <button
               type="button"
-              onClick={stopAndClear}
+              onClick={() => void stopAndClear()}
               title="Arrêter le son"
-              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800"
+              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition"
             >
               <X className="w-3.5 h-3.5" />
             </button>
