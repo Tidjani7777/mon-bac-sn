@@ -462,10 +462,13 @@ function AuthenticatedAppShell({
           <header
             className={`${
               isMobileChatView ? 'hidden sm:block' : 'block'
-            } sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800`}
+            } sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/80`}
           >
             <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-emerald-600/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400">
+                  <GraduationCap className="w-4 h-4" />
+                </div>
                 <span className="font-bold text-white text-base tracking-tight">MonBac</span>
                 {profile?.role === 'admin' ? (
                   <select
@@ -478,7 +481,7 @@ function AuthenticatedAppShell({
                       setActiveDeckId(null);
                     }}
                     aria-label="Choisir la série"
-                    className="bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2.5 py-1 text-xs font-semibold"
+                    className="bg-emerald-950/80 text-emerald-300 border border-emerald-700/50 rounded-xl px-2.5 py-1 text-xs font-semibold outline-none"
                   >
                     {SERIES_LIST.map((s) => (
                       <option key={s} value={s} className="bg-slate-900 text-white">
@@ -487,7 +490,7 @@ function AuthenticatedAppShell({
                     ))}
                   </select>
                 ) : (
-                  <span className="bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2.5 py-1 text-xs font-semibold">
+                  <span className="bg-emerald-950/80 text-emerald-300 border border-emerald-700/50 rounded-xl px-2.5 py-1 text-xs font-semibold">
                     Série {selectedSerie}
                   </span>
                 )}
@@ -499,7 +502,7 @@ function AuthenticatedAppShell({
                   <button
                     type="button"
                     onClick={handleInstallClick}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Installer l’app</span>
@@ -509,7 +512,7 @@ function AuthenticatedAppShell({
                   type="button"
                   onClick={onSignOut}
                   title="Se déconnecter"
-                  className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300"
+                  className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 transition"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -534,7 +537,7 @@ function AuthenticatedAppShell({
                       }}
                       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition ${
                         active
-                          ? 'bg-emerald-600 text-white shadow'
+                          ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-950'
                           : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
                       }`}
                     >
@@ -600,8 +603,8 @@ function AuthenticatedAppShell({
                       }}
                       className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition ${
                         active
-                          ? 'bg-emerald-600 border-emerald-500 text-white shadow-sm'
-                          : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                          ? 'bg-emerald-600 border-emerald-500 text-white shadow-sm shadow-emerald-950/60'
+                          : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
@@ -609,7 +612,7 @@ function AuthenticatedAppShell({
                       <span
                         className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
                           active
-                            ? 'bg-emerald-700/80 text-white'
+                            ? 'bg-emerald-700/90 text-white'
                             : 'bg-slate-800 text-slate-400'
                         }`}
                       >
@@ -623,24 +626,45 @@ function AuthenticatedAppShell({
 
             {section === 'dashboard' && (
               <div className="space-y-5">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-bold text-white">
-                    Bonjour {profile?.first_name || 'Élève'} !
-                  </h1>
-                  <p className="text-xs sm:text-sm text-slate-400">
-                    Préparation Baccalauréat • Série {selectedSerie}
-                  </p>
+                <div className="bg-gradient-to-r from-emerald-950/60 via-slate-900 to-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-700/40 text-emerald-300 text-[11px] font-semibold">
+                      Série {selectedSerie}
+                      {LITERARY_SERIES.includes(selectedSerie) &&
+                      (profile?.lv1 || profile?.lv2)
+                        ? ` • ${profile?.lv1 || 'LV1'} / ${profile?.lv2 || 'LV2'}`
+                        : ''}
+                    </span>
+                    <h1 className="text-xl sm:text-2xl font-bold text-white pt-0.5">
+                      Bonjour {profile?.first_name || 'Élève'} !
+                    </h1>
+                    <p className="text-xs sm:text-sm text-slate-400">
+                      Ton espace de révision structuré pour le Baccalauréat au Sénégal.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('courses', { subject: null, course: null })}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    <span>Continuer mes cours</span>
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="bg-gradient-to-br from-emerald-950/70 via-slate-900 to-slate-900 border border-emerald-700/40 rounded-2xl p-4 flex flex-col justify-between gap-3">
-                    <div className="space-y-1">
+                  <div className="bg-gradient-to-br from-emerald-950/75 via-slate-900 to-slate-900 border border-emerald-700/40 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+                    <div className="space-y-1.5">
                       <div className="inline-flex items-center gap-1.5 text-emerald-300 text-xs font-semibold">
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>Tania IA — Tutrice personnelle</span>
+                        <span>Tania IA • Tutrice personnelle</span>
                       </div>
-                      <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                        Bloqué sur un exercice ? Pose ta question ou envoie une photo.
+                      <h2 className="font-bold text-white text-base">
+                        Besoin d’un coup de main sur un exercice ?
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                        Pose ta question ou envoie une photo de ton sujet pour une explication claire.
                       </p>
                     </div>
                     <button
@@ -653,14 +677,17 @@ function AuthenticatedAppShell({
                     </button>
                   </div>
 
-                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3">
-                    <div className="space-y-1">
+                  <div className="bg-slate-900 border border-slate-800 hover:border-emerald-800/50 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 transition">
+                    <div className="space-y-1.5">
                       <div className="inline-flex items-center gap-1.5 text-emerald-400 text-xs font-semibold">
                         <Headphones className="w-3.5 h-3.5" />
                         <span>Mon Bac Audio ({filteredAudios.length})</span>
                       </div>
-                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                        Ouvre l’espace audio dédié et garde le son actif pendant tes cours.
+                      <h2 className="font-bold text-white text-base">
+                        Révise à l’écoute où que tu sois
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                        Lance tes capsules audio Série {selectedSerie} et garde le lecteur actif.
                       </p>
                     </div>
                     <button
@@ -678,43 +705,71 @@ function AuthenticatedAppShell({
                   <button
                     type="button"
                     onClick={() => navigateTo('courses', { subject: null, course: null })}
-                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
+                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 transition"
                   >
-                    <p className="text-xs text-slate-400">Cours — Série {selectedSerie}</p>
-                    <p className="text-2xl font-bold text-white mt-1">{serieCourses.length}</p>
+                    <div className="flex items-center justify-between text-emerald-400 mb-2">
+                      <BookOpen className="w-4 h-4" />
+                      <span className="text-[11px] font-semibold text-slate-400">Série {selectedSerie}</span>
+                    </div>
+                    <p className="text-2xl font-bold text-white">{serieCourses.length}</p>
+                    <p className="text-xs text-slate-400 mt-0.5">Cours & résumés</p>
                   </button>
+
                   <button
                     type="button"
                     onClick={() => navigateTo('annales')}
-                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
+                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 transition"
                   >
-                    <p className="text-xs text-slate-400">Annales — Série {selectedSerie}</p>
-                    <p className="text-2xl font-bold text-white mt-1">{filteredAnnales.length}</p>
+                    <div className="flex items-center justify-between text-emerald-400 mb-2">
+                      <FileCheck2 className="w-4 h-4" />
+                      <span className="text-[11px] font-semibold text-slate-400">Série {selectedSerie}</span>
+                    </div>
+                    <p className="text-2xl font-bold text-white">{filteredAnnales.length}</p>
+                    <p className="text-xs text-slate-400 mt-0.5">Annales corrigées</p>
                   </button>
+
                   <button
                     type="button"
                     onClick={() => navigateTo('quizzes')}
-                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
+                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 transition"
                   >
-                    <p className="text-xs text-slate-400">Quiz — Série {selectedSerie}</p>
-                    <p className="text-2xl font-bold text-white mt-1">{filteredQuizzes.length}</p>
+                    <div className="flex items-center justify-between text-emerald-400 mb-2">
+                      <BrainCircuit className="w-4 h-4" />
+                      <span className="text-[11px] font-semibold text-slate-400">Série {selectedSerie}</span>
+                    </div>
+                    <p className="text-2xl font-bold text-white">{filteredQuizzes.length}</p>
+                    <p className="text-xs text-slate-400 mt-0.5">Quiz interactifs</p>
                   </button>
+
                   <button
                     type="button"
                     onClick={() => navigateTo('flashcards')}
-                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
+                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 transition"
                   >
-                    <p className="text-xs text-slate-400">Flashcards — Série {selectedSerie}</p>
-                    <p className="text-2xl font-bold text-white mt-1">{filteredFlashcards.length}</p>
+                    <div className="flex items-center justify-between text-emerald-400 mb-2">
+                      <Layers className="w-4 h-4" />
+                      <span className="text-[11px] font-semibold text-slate-400">Série {selectedSerie}</span>
+                    </div>
+                    <p className="text-2xl font-bold text-white">{filteredFlashcards.length}</p>
+                    <p className="text-xs text-slate-400 mt-0.5">Paquets flashcards</p>
                   </button>
                 </div>
 
-                <section className="space-y-2.5">
-                  <h2 className="text-sm font-semibold text-white">
-                    Matières clés — Série {selectedSerie}
-                  </h2>
-                  <div className="space-y-2.5">
-                    {keySubjects.map((subj) => {
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-white">
+                      Matières clés — Série {selectedSerie}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('courses', { subject: null, course: null })}
+                      className="text-xs font-semibold text-emerald-400 hover:underline"
+                    >
+                      Tout voir
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {keySubjects.map((subj, index) => {
                       const countForSubject = serieCourses.filter((c) =>
                         belongsToSubject(c.subject, subj)
                       ).length;
@@ -724,19 +779,21 @@ function AuthenticatedAppShell({
                           key={subj}
                           type="button"
                           onClick={() => navigateTo('courses', { subject: subj, course: null })}
-                          className="w-full flex items-center justify-between bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 text-left transition"
+                          className="flex items-center justify-between bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 text-left transition"
                         >
-                          <div>
-                            <p className="font-semibold text-white text-sm">{subj}</p>
-                            <p className="text-xs text-slate-400 mt-0.5">
-                              {countForSubject}{' '}
-                              {countForSubject > 1 ? 'cours disponibles' : 'cours disponible'}
-                            </p>
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-8 h-8 rounded-xl bg-emerald-950 text-emerald-300 border border-emerald-700/40 flex items-center justify-center text-xs font-bold shrink-0">
+                              0{index + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-semibold text-white text-sm truncate">{subj}</p>
+                              <p className="text-xs text-slate-400 mt-0.5">
+                                {countForSubject}{' '}
+                                {countForSubject > 1 ? 'cours disponibles' : 'cours disponible'}
+                              </p>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium">
-                            <span>Voir les cours</span>
-                            <ChevronRight className="w-4 h-4" />
-                          </div>
+                          <ChevronRight className="w-4 h-4 text-emerald-400 shrink-0" />
                         </button>
                       );
                     })}
@@ -748,12 +805,17 @@ function AuthenticatedAppShell({
             {section === 'courses' && (
               <div className="space-y-5">
                 {openCourse ? (
-                  <article className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
-                    <div className="space-y-1 border-b border-slate-800 pb-4">
-                      <p className="text-xs text-emerald-400 font-semibold">
-                        {openCourse.subject} • {openCourse.chapter}
-                      </p>
-                      <h2 className="text-xl sm:text-2xl font-bold text-white">{openCourse.title}</h2>
+                  <article className="max-w-3xl mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-7 space-y-5 shadow-lg">
+                    <div className="space-y-1.5 border-b border-slate-800 pb-4">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/40">
+                          {openCourse.subject}
+                        </span>
+                        <span className="text-slate-400">{openCourse.chapter}</span>
+                      </div>
+                      <h2 className="text-xl sm:text-2xl font-bold text-white pt-1">
+                        {openCourse.title}
+                      </h2>
                       {openCourse.summary && (
                         <p className="text-sm text-slate-400 leading-relaxed pt-1">
                           {openCourse.summary}
@@ -761,7 +823,7 @@ function AuthenticatedAppShell({
                       )}
                     </div>
 
-                    <div className="text-[15.5px] text-slate-200 leading-relaxed space-y-3 [&_h1]:text-lg [&_h1]:font-bold [&_h2]:text-base [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-bold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
+                    <div className="text-[15.5px] text-slate-200 leading-relaxed space-y-3 [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-white [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-white [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-emerald-300 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
                       <ReactMarkdown>{openCourse.content}</ReactMarkdown>
                     </div>
 
@@ -769,35 +831,35 @@ function AuthenticatedAppShell({
                       <button
                         type="button"
                         onClick={() => setOpenCourse(null)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition"
                       >
                         <ArrowLeft className="w-4 h-4" />
-                        <span>Retour à la liste des cours</span>
+                        <span>Retour aux cours</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => navigateTo('tania')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition"
                       >
                         <Sparkles className="w-4 h-4" />
-                        <span>Poser une question à Tania</span>
+                        <span>Demander à Tania</span>
                       </button>
                     </div>
                   </article>
                 ) : openSubject ? (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
                       <div>
                         <p className="text-xs text-emerald-400 font-semibold">
                           Série {selectedSerie} • Matière
                         </p>
-                        <h2 className="text-xl font-bold text-white">{openSubject}</h2>
+                        <h2 className="text-lg sm:text-xl font-bold text-white">{openSubject}</h2>
                       </div>
                       <button
                         type="button"
                         onClick={() => setOpenSubject(null)}
-                        className="text-xs font-semibold text-emerald-400 hover:underline"
+                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300 transition"
                       >
                         Toutes les matières
                       </button>
@@ -812,7 +874,7 @@ function AuthenticatedAppShell({
                         <button
                           type="button"
                           onClick={() => navigateTo('tania')}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           <span>Réviser {openSubject} avec Tania IA</span>
@@ -825,7 +887,7 @@ function AuthenticatedAppShell({
                             key={c.id}
                             type="button"
                             onClick={() => setOpenCourse(c)}
-                            className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 text-left transition"
+                            className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 text-left transition"
                           >
                             <div className="flex items-start gap-3 min-w-0">
                               <span className="w-7 h-7 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/50 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
@@ -853,28 +915,36 @@ function AuthenticatedAppShell({
                   </div>
                 ) : (
                   <div className="space-y-6">
-                    <div>
-                      <h2 className="text-xl font-bold text-white">
-                        Cours — Série {selectedSerie}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-slate-400">
-                        Reprends un cours récent ou choisis une matière ci-dessous.
-                      </p>
+                    <div className="flex flex-wrap items-end justify-between gap-2">
+                      <div>
+                        <h2 className="text-xl font-bold text-white">
+                          Cours — Série {selectedSerie}
+                        </h2>
+                        <p className="text-xs sm:text-sm text-slate-400">
+                          Reprends un cours récent ou parcours les matières de ta série.
+                        </p>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-xs font-semibold text-emerald-300">
+                        {serieCourses.length} {serieCourses.length > 1 ? 'cours' : 'cours'}
+                      </span>
                     </div>
 
                     {serieCourses.length > 0 && (
                       <section className="space-y-2.5">
-                        <h3 className="text-sm font-bold text-white">Récents</h3>
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-sm font-bold text-white">Récents</h3>
+                          <span className="text-[11px] text-slate-400">Derniers ajouts</span>
+                        </div>
                         <div className="flex gap-3 overflow-x-auto pb-2">
                           {serieCourses.slice(0, 6).map((c) => (
                             <button
                               key={c.id}
                               type="button"
                               onClick={() => setOpenCourse(c)}
-                              className="shrink-0 w-56 text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/60 rounded-2xl p-3.5 flex flex-col justify-between gap-2 transition"
+                              className="shrink-0 w-60 text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/60 rounded-2xl p-4 flex flex-col justify-between gap-3 transition"
                             >
-                              <div className="space-y-1">
-                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 text-[11px] font-semibold">
+                              <div className="space-y-1.5">
+                                <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/40 text-[11px] font-semibold">
                                   {c.subject}
                                 </span>
                                 <p className="font-bold text-white text-sm line-clamp-2 pt-0.5">
@@ -883,7 +953,7 @@ function AuthenticatedAppShell({
                                 <p className="text-xs text-slate-400 line-clamp-1">{c.chapter}</p>
                               </div>
                               <span className="text-xs font-semibold text-emerald-400 inline-flex items-center gap-1">
-                                <span>Lire le cours</span>
+                                <span>Lire la fiche</span>
                                 <ChevronRight className="w-3.5 h-3.5" />
                               </span>
                             </button>
@@ -895,14 +965,14 @@ function AuthenticatedAppShell({
                     <section className="space-y-2.5">
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-bold text-white">
-                          Liste des matières — Série {selectedSerie}
+                          Matières — Série {selectedSerie}
                         </h3>
                         <span className="text-xs text-slate-400">
                           {allSubjectsForSerie.length} matières
                         </span>
                       </div>
 
-                      <div className="space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {allSubjectsForSerie.map((subj, idx) => {
                           const count = serieCourses.filter((c) =>
                             belongsToSubject(c.subject, subj)
@@ -1604,11 +1674,11 @@ export function App() {
         </header>
 
         <main className="max-w-5xl w-full mx-auto px-4 py-8 sm:py-12 space-y-8 flex-1">
-          <section className="space-y-4">
+          <section className="bg-gradient-to-br from-emerald-950/50 via-slate-900/90 to-slate-950 border border-slate-800 rounded-3xl p-6 sm:p-8 space-y-4">
             <button
               type="button"
               onClick={() => openAuthModal('login')}
-              className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-700/40 text-emerald-300 text-xs font-medium transition"
+              className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/80 hover:bg-emerald-900/80 border border-emerald-700/40 text-emerald-300 text-xs font-semibold transition"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Tania IA • Tutrice Baccalauréat 24h/24</span>
@@ -1626,7 +1696,7 @@ export function App() {
           </section>
 
           <section className="space-y-2.5">
-            <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
               Choisis ta série
             </p>
             <div className="flex flex-wrap gap-2">
