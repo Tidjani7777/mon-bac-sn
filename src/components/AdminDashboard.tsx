@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Plus,
   Trash2,
@@ -42,6 +42,7 @@ interface AdminDashboardProps {
 }
 
 type AdminTab = 'courses' | 'audios' | 'annales' | 'quizzes' | 'flashcards' | 'users';
+type DeletableTab = Exclude<AdminTab, 'users'>;
 
 const SERIES_OPTIONS: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
 
@@ -81,6 +82,69 @@ function getSubjectsForSeries(selectedSeries: Serie[]): string[] {
 function toggleInList<T extends string>(list: T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
+
+function parseDurationToSeconds(raw: string): number {
+  const cleaned = raw.trim();
+  if (!cleaned) return 0;
+  if (/^\d+$/.test(cleaned)) return Number(cleaned);
+  const parts = cleaned.split(':').map((p) => Number(p.trim()));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return 0;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
+}
+
+interface BulkBarProps {
+  label: string;
+  totalCount: number;
+  selectedIds: string[];
+  disabled: boolean;
+  onToggleAll: () => void;
+  onDeleteSelected: () => void;
+}
+
+const BulkSelectionBar: React.FC<BulkBarProps> = ({
+  label,
+  totalCount,
+  selectedIds,
+  disabled,
+  onToggleAll,
+  onDeleteSelected
+}) => {
+  if (totalCount === 0) return null;
+  const allSelected = totalCount > 0 && selectedIds.length === totalCount;
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2">
+      <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={allSelected}
+          onChange={onToggleAll}
+          disabled={disabled}
+          className="w-4 h-4 rounded accent-emerald-600 cursor-pointer"
+        />
+        <span>
+          {selectedIds.length > 0
+            ? `${selectedIds.length} ${label} sélectionné${selectedIds.length > 1 ? 's' : ''}`
+            : `Tout sélectionner (${totalCount})`}
+        </span>
+      </label>
+
+      {selectedIds.length > 0 && (
+        <button
+          type="button"
+          onClick={onDeleteSelected}
+          disabled={disabled}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/30 border border-red-700/60 text-red-300 text-xs font-semibold transition disabled:opacity-50"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Supprimer ({selectedIds.length})</span>
+        </button>
+      )}
+    </div>
+  );
+};
 
 interface MultiPickerProps {
   selectedSeries: Serie[];
@@ -203,6 +267,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [aiBusy, setAiBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Sélection multiple par onglet
+  const [selectedIdsByTab, setSelectedIdsByTab] = useState<Record<DeletableTab, string[]>>({
+    courses: [],
+    audios: [],
+    annales: [],
+    quizzes: [],
+    flashcards: []
+  });
+
   // Formulaire Cours
   const [courseTitle, setCourseTitle] = useState('');
   const [courseChapter, setCourseChapter] = useState('');
@@ -213,7 +286,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [courseContent, setCourseContent] = useState('');
   const [courseAiTopic, setCourseAiTopic] = useState('');
 
-  // Formulaire Audio (série & matière uniques pour le stockage audio)
+  // Formulaire Audio
   const [audioTitle, setAudioTitle] = useState('');
   const [audioSubject, setAudioSubject] = useState('Philosophie');
   const [audioSerie, setAudioSerie] = useState<Serie>('S1');
@@ -252,8 +325,72 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { front: '', back: '' }
   ]);
 
+  // Nettoyer les IDs supprimés ou obsolètes quand les listes changent
+  useEffect(() => {
+    setSelectedIdsByTab((prev) => ({
+      courses: prev.courses.filter((id) => courses.some((c) => c.id === id)),
+      audios: prev.audios.filter((id) => audios.some((a) => a.id === id)),
+      annales: prev.annales.filter((id) => annales.some((an) => an.id === id)),
+      quizzes: prev.quizzes.filter((id) => quizzes.some((q) => q.id === id)),
+      flashcards: prev.flashcards.filter((id) => flashcardDecks.some((d) => d.id === id))
+    }));
+  }, [courses, audios, annales, quizzes, flashcardDecks]);
+
   const notify = (type: 'ok' | 'err', text: string) => {
     setStatusMsg({ type, text });
+  };
+
+  const toggleItemSelection = (tab: DeletableTab, id: string) => {
+    setSelectedIdsByTab((prev) => ({
+      ...prev,
+      [tab]: toggleInList(prev[tab], id)
+    }));
+  };
+
+  const toggleSelectAllForTab = (tab: DeletableTab, allIds: string[]) => {
+    setSelectedIdsByTab((prev) => ({
+      ...prev,
+      [tab]: prev[tab].length === allIds.length ? [] : allIds
+    }));
+  };
+
+  const handleBulkDelete = async (tab: DeletableTab) => {
+    const ids = selectedIdsByTab[tab];
+    if (!ids.length) return;
+
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      if (tab === 'audios') {
+        const targets = audios.filter((a) => ids.includes(a.id));
+        const paths = targets
+          .map((a) => a.audio_path)
+          .filter((p): p is string => Boolean(p));
+        if (paths.length > 0) {
+          const { error: storageErr } = await supabase.storage.from('audios').remove(paths);
+          if (storageErr) throw storageErr;
+        }
+        const { error } = await supabase.from('audio_lessons').delete().in('id', ids);
+        if (error) throw error;
+      } else {
+        const tableMap: Record<Exclude<DeletableTab, 'audios'>, string> = {
+          courses: 'courses',
+          annales: 'annales',
+          quizzes: 'quizzes',
+          flashcards: 'flashcard_decks'
+        };
+        const { error } = await supabase.from(tableMap[tab]).delete().in('id', ids);
+        if (error) throw error;
+      }
+
+      setSelectedIdsByTab((prev) => ({ ...prev, [tab]: [] }));
+      await onRefreshData();
+      notify('ok', `${ids.length} élément${ids.length > 1 ? 's supprimés' : ' supprimé'}.`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Suppression groupée impossible.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const validateSelection = (seriesList: Serie[], subjectsList: string[]): boolean => {
@@ -362,11 +499,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         .upload(filePath, audioFile, { upsert: false });
       if (uploadErr) throw uploadErr;
 
-      const { error: dbErr } = await supabase.from('audios').insert({
+      const formattedDuration = audioDuration.trim() || '05:00';
+      const durationSeconds = parseDurationToSeconds(formattedDuration);
+
+      const { error: dbErr } = await supabase.from('audio_lessons').insert({
         title: audioTitle.trim(),
         subject: audioSubject,
         serie: audioSerie,
-        duration: audioDuration.trim() || '05:00',
+        duration: formattedDuration,
+        duration_seconds: durationSeconds,
         audio_path: filePath
       });
       if (dbErr) throw dbErr;
@@ -387,9 +528,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setBusy(true);
     try {
       if (audio.audio_path) {
-        await supabase.storage.from('audios').remove([audio.audio_path]);
+        const { error: storageErr } = await supabase.storage.from('audios').remove([audio.audio_path]);
+        if (storageErr) throw storageErr;
       }
-      const { error } = await supabase.from('audios').delete().eq('id', audio.id);
+      const { error } = await supabase.from('audio_lessons').delete().eq('id', audio.id);
       if (error) throw error;
       await onRefreshData();
       notify('ok', 'Audio supprimé.');
@@ -635,7 +777,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div>
           <h2 className="text-lg font-bold text-white">Espace Administrateur MonBac</h2>
           <p className="text-xs text-slate-400">
-            Publie et génère du contenu officiel pour une ou plusieurs séries du Baccalauréat au Sénégal.
+            Publie, génère ou supprime (à l’unité ou en cochant plusieurs éléments) pour le Baccalauréat au Sénégal.
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -786,29 +928,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="font-semibold text-white">Cours publiés ({courses.length})</h3>
+            <BulkSelectionBar
+              label="cours"
+              totalCount={courses.length}
+              selectedIds={selectedIdsByTab.courses}
+              disabled={busy}
+              onToggleAll={() => toggleSelectAllForTab('courses', courses.map((c) => c.id))}
+              onDeleteSelected={() => void handleBulkDelete('courses')}
+            />
             <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
-              {courses.map((c) => (
-                <div
-                  key={c.id}
-                  className="flex items-center justify-between gap-3 bg-slate-950/70 border border-slate-800 rounded-xl p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{c.title}</p>
-                    <p className="text-xs text-slate-400">
-                      Séries {(c as Course & { series?: string[] }).series?.join(', ') || c.serie} • {c.subject} • {c.chapter}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCourse(c.id)}
-                    disabled={busy}
-                    aria-label="Supprimer le cours"
-                    className="p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-900"
+              {courses.map((c) => {
+                const checked = selectedIdsByTab.courses.includes(c.id);
+                return (
+                  <div
+                    key={c.id}
+                    className={`flex items-center justify-between gap-3 border rounded-xl p-3 transition ${
+                      checked
+                        ? 'bg-red-950/20 border-red-800/60'
+                        : 'bg-slate-950/70 border-slate-800'
+                    }`}
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <label className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleItemSelection('courses', c.id)}
+                        disabled={busy}
+                        className="w-4 h-4 rounded accent-emerald-600 shrink-0 cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-white truncate">{c.title}</p>
+                        <p className="text-xs text-slate-400">
+                          Séries {(c as Course & { series?: string[] }).series?.join(', ') || c.serie} • {c.subject} • {c.chapter}
+                        </p>
+                      </div>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCourse(c.id)}
+                      disabled={busy}
+                      aria-label="Supprimer le cours"
+                      className="p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-900 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -902,28 +1068,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="font-semibold text-white">Audios publiés ({audios.length})</h3>
+            <BulkSelectionBar
+              label="audio"
+              totalCount={audios.length}
+              selectedIds={selectedIdsByTab.audios}
+              disabled={busy}
+              onToggleAll={() => toggleSelectAllForTab('audios', audios.map((a) => a.id))}
+              onDeleteSelected={() => void handleBulkDelete('audios')}
+            />
             <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
-              {audios.map((a) => (
-                <div
-                  key={a.id}
-                  className="flex items-center justify-between gap-3 bg-slate-950/70 border border-slate-800 rounded-xl p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{a.title}</p>
-                    <p className="text-xs text-slate-400">
-                      Série {a.serie} • {a.subject} • {a.duration}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteAudio(a)}
-                    disabled={busy}
-                    className="p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-900"
+              {audios.map((a) => {
+                const checked = selectedIdsByTab.audios.includes(a.id);
+                return (
+                  <div
+                    key={a.id}
+                    className={`flex items-center justify-between gap-3 border rounded-xl p-3 transition ${
+                      checked
+                        ? 'bg-red-950/20 border-red-800/60'
+                        : 'bg-slate-950/70 border-slate-800'
+                    }`}
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <label className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleItemSelection('audios', a.id)}
+                        disabled={busy}
+                        className="w-4 h-4 rounded accent-emerald-600 shrink-0 cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-white truncate">{a.title}</p>
+                        <p className="text-xs text-slate-400">
+                          Série {a.serie} • {a.subject} • {a.duration}
+                        </p>
+                      </div>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAudio(a)}
+                      disabled={busy}
+                      className="p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-900 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1024,28 +1214,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="font-semibold text-white">Annales publiées ({annales.length})</h3>
+            <BulkSelectionBar
+              label="annale"
+              totalCount={annales.length}
+              selectedIds={selectedIdsByTab.annales}
+              disabled={busy}
+              onToggleAll={() => toggleSelectAllForTab('annales', annales.map((an) => an.id))}
+              onDeleteSelected={() => void handleBulkDelete('annales')}
+            />
             <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
-              {annales.map((an) => (
-                <div
-                  key={an.id}
-                  className="flex items-center justify-between gap-3 bg-slate-950/70 border border-slate-800 rounded-xl p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{an.title}</p>
-                    <p className="text-xs text-slate-400">
-                      Séries {(an as Annale & { series?: string[] }).series?.join(', ') || an.serie} • {an.subject} • {an.year}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteAnnale(an.id)}
-                    disabled={busy}
-                    className="p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-900"
+              {annales.map((an) => {
+                const checked = selectedIdsByTab.annales.includes(an.id);
+                return (
+                  <div
+                    key={an.id}
+                    className={`flex items-center justify-between gap-3 border rounded-xl p-3 transition ${
+                      checked
+                        ? 'bg-red-950/20 border-red-800/60'
+                        : 'bg-slate-950/70 border-slate-800'
+                    }`}
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <label className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleItemSelection('annales', an.id)}
+                        disabled={busy}
+                        className="w-4 h-4 rounded accent-emerald-600 shrink-0 cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-white truncate">{an.title}</p>
+                        <p className="text-xs text-slate-400">
+                          Séries {(an as Annale & { series?: string[] }).series?.join(', ') || an.serie} • {an.subject} • {an.year}
+                        </p>
+                      </div>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAnnale(an.id)}
+                      disabled={busy}
+                      className="p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-900 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1105,6 +1319,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
               {quizQuestions.map((q, qIdx) => (
                 <div key={qIdx} className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-400">Question {qIdx + 1}</span>
+                    {quizQuestions.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setQuizQuestions(quizQuestions.filter((_, i) => i !== qIdx))}
+                        className="text-xs text-red-400 hover:text-red-300"
+                      >
+                        Supprimer
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
                     value={q.question}
@@ -1113,7 +1339,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       copy[qIdx] = { ...copy[qIdx], question: e.target.value };
                       setQuizQuestions(copy);
                     }}
-                    placeholder={`Question ${qIdx + 1}`}
+                    placeholder={`Énoncé de la question ${qIdx + 1}`}
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-white"
                   />
                   <div className="grid grid-cols-2 gap-2">
@@ -1153,6 +1379,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
               ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setQuizQuestions((prev) => [
+                    ...prev,
+                    { question: '', options: ['', '', '', ''], correctIndex: 0, explanation: '' }
+                  ])
+                }
+                className="w-full py-2 rounded-xl border border-dashed border-slate-700 hover:border-emerald-500 text-xs font-medium text-emerald-400"
+              >
+                + Ajouter une question
+              </button>
             </div>
 
             <button
@@ -1167,28 +1405,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="font-semibold text-white">Quiz publiés ({quizzes.length})</h3>
+            <BulkSelectionBar
+              label="quiz"
+              totalCount={quizzes.length}
+              selectedIds={selectedIdsByTab.quizzes}
+              disabled={busy}
+              onToggleAll={() => toggleSelectAllForTab('quizzes', quizzes.map((qz) => qz.id))}
+              onDeleteSelected={() => void handleBulkDelete('quizzes')}
+            />
             <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
-              {quizzes.map((qz) => (
-                <div
-                  key={qz.id}
-                  className="flex items-center justify-between gap-3 bg-slate-950/70 border border-slate-800 rounded-xl p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{qz.title}</p>
-                    <p className="text-xs text-slate-400">
-                      Séries {(qz as Quiz & { series?: string[] }).series?.join(', ') || qz.serie} • {qz.subject} • {qz.questions?.length || 0} questions
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteQuiz(qz.id)}
-                    disabled={busy}
-                    className="p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-900"
+              {quizzes.map((qz) => {
+                const checked = selectedIdsByTab.quizzes.includes(qz.id);
+                return (
+                  <div
+                    key={qz.id}
+                    className={`flex items-center justify-between gap-3 border rounded-xl p-3 transition ${
+                      checked
+                        ? 'bg-red-950/20 border-red-800/60'
+                        : 'bg-slate-950/70 border-slate-800'
+                    }`}
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <label className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleItemSelection('quizzes', qz.id)}
+                        disabled={busy}
+                        className="w-4 h-4 rounded accent-emerald-600 shrink-0 cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-white truncate">{qz.title}</p>
+                        <p className="text-xs text-slate-400">
+                          Séries {(qz as Quiz & { series?: string[] }).series?.join(', ') || qz.serie} • {qz.subject} • {qz.questions?.length || 0} questions
+                        </p>
+                      </div>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteQuiz(qz.id)}
+                      disabled={busy}
+                      className="p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-900 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1247,7 +1509,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
               {cards.map((c, idx) => (
-                <div key={idx} className="grid grid-cols-2 gap-2 bg-slate-950/80 border border-slate-800 rounded-xl p-2.5">
+                <div key={idx} className="flex items-center gap-2 bg-slate-950/80 border border-slate-800 rounded-xl p-2.5">
                   <input
                     type="text"
                     value={c.front}
@@ -1257,7 +1519,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setCards(copy);
                     }}
                     placeholder={`Recto ${idx + 1}`}
-                    className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
                   />
                   <input
                     type="text"
@@ -1268,10 +1530,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setCards(copy);
                     }}
                     placeholder={`Verso ${idx + 1}`}
-                    className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
                   />
+                  {cards.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setCards(cards.filter((_, i) => i !== idx))}
+                      aria-label="Supprimer la carte"
+                      className="p-1.5 text-slate-400 hover:text-red-400 rounded-lg"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               ))}
+              <button
+                type="button"
+                onClick={() => setCards((prev) => [...prev, { front: '', back: '' }])}
+                className="w-full py-2 rounded-xl border border-dashed border-slate-700 hover:border-emerald-500 text-xs font-medium text-emerald-400"
+              >
+                + Ajouter une carte
+              </button>
             </div>
 
             <button
@@ -1286,28 +1565,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 space-y-3">
             <h3 className="font-semibold text-white">Paquets publiés ({flashcardDecks.length})</h3>
+            <BulkSelectionBar
+              label="paquet"
+              totalCount={flashcardDecks.length}
+              selectedIds={selectedIdsByTab.flashcards}
+              disabled={busy}
+              onToggleAll={() => toggleSelectAllForTab('flashcards', flashcardDecks.map((d) => d.id))}
+              onDeleteSelected={() => void handleBulkDelete('flashcards')}
+            />
             <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
-              {flashcardDecks.map((d) => (
-                <div
-                  key={d.id}
-                  className="flex items-center justify-between gap-3 bg-slate-950/70 border border-slate-800 rounded-xl p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{d.title}</p>
-                    <p className="text-xs text-slate-400">
-                      Séries {(d as FlashcardDeck & { series?: string[] }).series?.join(', ') || d.serie} • {d.subject} • {d.cards?.length || 0} cartes
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteDeck(d.id)}
-                    disabled={busy}
-                    className="p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-900"
+              {flashcardDecks.map((d) => {
+                const checked = selectedIdsByTab.flashcards.includes(d.id);
+                return (
+                  <div
+                    key={d.id}
+                    className={`flex items-center justify-between gap-3 border rounded-xl p-3 transition ${
+                      checked
+                        ? 'bg-red-950/20 border-red-800/60'
+                        : 'bg-slate-950/70 border-slate-800'
+                    }`}
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <label className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleItemSelection('flashcards', d.id)}
+                        disabled={busy}
+                        className="w-4 h-4 rounded accent-emerald-600 shrink-0 cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-white truncate">{d.title}</p>
+                        <p className="text-xs text-slate-400">
+                          Séries {(d as FlashcardDeck & { series?: string[] }).series?.join(', ') || d.serie} • {d.subject} • {d.cards?.length || 0} cartes
+                        </p>
+                      </div>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDeck(d.id)}
+                      disabled={busy}
+                      className="p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-900 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
