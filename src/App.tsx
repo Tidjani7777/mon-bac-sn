@@ -23,7 +23,6 @@ import {
   Send,
   ImagePlus,
   Play,
-  Pause,
   X
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
@@ -44,7 +43,7 @@ import {
 import { TaniaChat } from './components/TaniaChat';
 import { AdminDashboard } from './components/AdminDashboard';
 import { ThemeToggle } from './components/ThemeToggle';
-import { AudioProvider, useAudio } from './contexts/AudioContext';
+import { AudioProvider } from './contexts/AudioContext';
 import { AudioHub } from './components/AudioHub';
 import { MiniAudioPlayer } from './components/MiniAudioPlayer';
 
@@ -206,8 +205,6 @@ function AuthenticatedAppContent({
   onRefreshData: () => Promise<void>;
   onSignOut: () => Promise<void>;
 }) {
-  const { currentLesson, isPlaying, currentTime, duration, playLesson, togglePlay } = useAudio();
-
   const [section, setSection] = useState<SectionId>('dashboard');
   const [navHistory, setNavHistory] = useState<SectionId[]>([]);
   const [statusNote, setStatusNote] = useState<string | null>(null);
@@ -416,8 +413,7 @@ function AuthenticatedAppContent({
   const activeQuiz = quizzes.find((q) => q.id === activeQuizId) || null;
   const activeDeck = flashcards.find((d) => d.id === activeDeckId) || null;
 
-  const previewAudio = currentLesson || filteredAudios[0] || null;
-  const isPreviewPlaying = Boolean(previewAudio && isPlaying && currentLesson?.id === previewAudio.id);
+  const previewAudio = filteredAudios[0] || null;
 
   const mobileNavItems: {
     id: SectionId;
@@ -930,33 +926,18 @@ function AuthenticatedAppContent({
                 </button>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {previewAudio && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (currentLesson?.id === previewAudio.id) {
-                          togglePlay();
-                        } else {
-                          playLesson(
-                            previewAudio,
-                            filteredAudios.length > 0 ? filteredAudios : [previewAudio]
-                          );
-                        }
-                      }}
-                      aria-label={isPreviewPlaying ? 'Mettre en pause' : 'Lire la capsule audio'}
-                      className="w-9 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center transition"
-                    >
-                      {isPreviewPlaying ? (
-                        <Pause className="w-4 h-4" />
-                      ) : (
-                        <Play className="w-4 h-4 ml-0.5" />
-                      )}
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => navigateTo('audio')}
-                    aria-label="Ouvrir Mon Bac Audio"
+                    aria-label="Ouvrir le studio audio"
+                    className="w-9 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center transition"
+                  >
+                    <Play className="w-4 h-4 ml-0.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('audio')}
+                    aria-label="Voir toutes les capsules audio"
                     className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-emerald-400 transition"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -966,20 +947,11 @@ function AuthenticatedAppContent({
 
               <div className="space-y-1">
                 <div className="h-1.5 w-full rounded-full bg-slate-800/90 overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-400 rounded-full transition-all duration-200"
-                    style={{
-                      width: `${
-                        duration > 0
-                          ? Math.min(100, Math.max(0, (currentTime / duration) * 100))
-                          : 0
-                      }%`
-                    }}
-                  />
+                  <div className="h-full w-1/3 bg-emerald-400/70 rounded-full" />
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
-                  <span>{formatAudioTime(currentTime)}</span>
-                  <span>{formatAudioTime(duration || previewAudio?.duration || 0)}</span>
+                  <span>{filteredAudios.length} capsule(s)</span>
+                  <span>{formatAudioTime(previewAudio?.duration || 0)}</span>
                 </div>
               </div>
             </div>
