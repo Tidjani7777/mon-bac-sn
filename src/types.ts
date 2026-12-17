@@ -67,8 +67,11 @@ export interface Course {
   id: string;
   title: string;
   subject: string;
+  subjects?: string[];
   chapter: string;
+  chapter_order?: number | null;
   serie: Serie;
+  series?: Serie[];
   summary?: string | null;
   content: string;
   created_at?: string;
@@ -78,9 +81,11 @@ export interface AudioLesson {
   id: string;
   title: string;
   subject: string;
+  subjects?: string[];
   chapter?: string | null;
   chapter_order?: number | null;
   serie: Serie;
+  series?: Serie[];
   duration?: string | null;
   duration_seconds?: number | null;
   audio_url?: string | null;
@@ -94,7 +99,9 @@ export interface Annale {
   id: string;
   title: string;
   subject: string;
+  subjects?: string[];
   serie: Serie;
+  series?: Serie[];
   year: number;
   subject_content: string;
   correction_content: string;
@@ -105,6 +112,7 @@ export interface QuizQuestion {
   question: string;
   options: string[];
   correctIndex: number;
+  correct_index?: number;
   explanation?: string;
 }
 
@@ -112,7 +120,9 @@ export interface Quiz {
   id: string;
   title: string;
   subject: string;
+  subjects?: string[];
   serie: Serie;
+  series?: Serie[];
   questions: QuizQuestion[];
   created_at?: string;
 }
@@ -132,7 +142,9 @@ export interface FlashcardDeck {
   title: string;
   deck_title?: string;
   subject: string;
+  subjects?: string[];
   serie: Serie;
+  series?: Serie[];
   cards: Flashcard[];
   created_at?: string;
 }
