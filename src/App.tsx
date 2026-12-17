@@ -51,6 +51,73 @@ type SectionId =
 
 const SERIES_LIST: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
 
+const ALL_SUBJECTS_BY_SERIE: Record<Serie, string[]> = {
+  S1: [
+    'Mathématiques',
+    'Physique-Chimie',
+    'SVT',
+    'Philosophie',
+    'Français',
+    'Histoire-Géographie',
+    'Anglais'
+  ],
+  S2: [
+    'Mathématiques',
+    'Physique-Chimie',
+    'SVT',
+    'Philosophie',
+    'Français',
+    'Histoire-Géographie',
+    'Anglais'
+  ],
+  S3: [
+    'Mathématiques',
+    'Physique-Chimie',
+    'Sciences de l’Ingénieur',
+    'Philosophie',
+    'Français',
+    'Histoire-Géographie',
+    'Anglais'
+  ],
+  L1: [
+    'Philosophie',
+    'Français',
+    'Histoire-Géographie',
+    'Langues Vivantes',
+    'Mathématiques'
+  ],
+  L2: [
+    'Philosophie',
+    'Français',
+    'Histoire-Géographie',
+    'Langues Vivantes',
+    'Mathématiques'
+  ],
+  "L'1": [
+    'Philosophie',
+    'Français',
+    'Langues Vivantes',
+    'Histoire-Géographie',
+    'Mathématiques'
+  ],
+  G: [
+    'Économie',
+    'Gestion / Comptabilité',
+    'Mathématiques',
+    'Français',
+    'Philosophie',
+    'Anglais'
+  ],
+  T: [
+    'Mathématiques',
+    'Physique-Chimie',
+    'Technologie',
+    'Philosophie',
+    'Français',
+    'Anglais'
+  ]
+};
+
 const KEY_SUBJECTS_BY_SERIE: Record<Serie, string[]> = {
   S1: ['Mathématiques', 'Physique-Chimie', 'SVT'],
   S2: ['Mathématiques', 'Physique-Chimie', 'SVT'],
@@ -85,83 +152,19 @@ function matchesSerie(item: { serie?: string; series?: string[] }, selectedSerie
   return item.serie === selectedSerie;
 }
 
-/**
- * Nettoie un éventuel message d'accueil incomplet où des variables vides
- * laissent des trous comme "Bonjour   ! Je suis   ," ou "(   )."
- */
-function sanitizeTaniaGreeting(text: string, serieLabel: string): string {
-  return text
-    .replace(/\s+!\s+Je suis\s+,/g, ' ! Je suis Tania,')
-    .replace(/\(\s*\)/g, `(Série ${serieLabel})`)
-    .replace(/envoie une\s+sur laquelle/gi, "envoie une photo d'exercice sur laquelle")
-    .replace(/[ \t]{2,}/g, ' ');
-}
-
-function TaniaWorkspace({
-  profile,
-  selectedSerie,
-  onBackHome
-}: {
-  profile: UserProfile | null;
-  selectedSerie: Serie;
-  onBackHome: () => void;
-}) {
-  const safeSerie: Serie = selectedSerie || profile?.serie || 'S1';
-  const safeProfile: UserProfile | null = profile
-    ? {
-        ...profile,
-        first_name: profile.first_name?.trim() || 'Élève',
-        serie: safeSerie
-      }
-    : null;
-
-  useEffect(() => {
-    const observer = new MutationObserver(() => {
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      let node: Node | null;
-      while ((node = walker.nextNode())) {
-        if (node.nodeValue && (node.nodeValue.includes('Je suis') || node.nodeValue.includes('sur laquelle'))) {
-          const cleaned = sanitizeTaniaGreeting(node.nodeValue, safeSerie);
-          if (cleaned !== node.nodeValue) {
-            node.nodeValue = cleaned;
-          }
-        }
-      }
-    });
-
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-    return () => observer.disconnect();
-  }, [safeSerie]);
-
-  return (
-    <div className="min-h-screen sm:min-h-0 flex flex-col bg-slate-950 text-slate-100">
-      {/* Barre de navigation mobile visible et contrastée */}
-      <div className="sm:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 bg-slate-900 border-b border-slate-800 shadow-sm">
-        <button
-          type="button"
-          onClick={onBackHome}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Accueil</span>
-        </button>
-
-        <div className="flex items-center gap-1.5">
-          <Sparkles className="w-4 h-4 text-emerald-400" />
-          <span className="text-sm font-bold text-white">Tania IA</span>
-          <span className="px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-700/50 text-[11px] font-semibold">
-            {safeSerie}
-          </span>
-        </div>
-
-        <ThemeToggle />
-      </div>
-
-      <div className="flex-1">
-        <TaniaChat profile={safeProfile} />
-      </div>
-    </div>
-  );
+function belongsToSubject(courseSubject: string, targetSubject: string): boolean {
+  const a = courseSubject.toLowerCase().trim();
+  const b = targetSubject.toLowerCase().trim();
+  if (a === b || a.includes(b) || b.includes(a)) return true;
+  if (b.includes('svt') && (a.includes('sciences de la vie') || a.includes('svt'))) return true;
+  if (b.includes('philo') && a.includes('philosophie')) return true;
+  if (b.includes('histoire') && (a.includes('histoire') || a.includes('géographie') || a.includes('geographie'))) {
+    return true;
+  }
+  if (b.includes('gestion') && (a.includes('gestion') || a.includes('comptabilité') || a.includes('comptabilite'))) {
+    return true;
+  }
+  return false;
 }
 
 function AuthenticatedAppShell({
@@ -190,8 +193,12 @@ function AuthenticatedAppShell({
   onSignOut: () => Promise<void>;
 }) {
   const [section, setSection] = useState<SectionId>('dashboard');
-  const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string | null>(null);
+  const [navHistory, setNavHistory] = useState<SectionId[]>([]);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+
+  // Parcours Cours : Matières -> Liste des cours d'une matière -> Lecture d'un cours
+  const [openSubject, setOpenSubject] = useState<string | null>(null);
+  const [openCourse, setOpenCourse] = useState<Course | null>(null);
 
   const [activeQuizId, setActiveQuizId] = useState<string | null>(null);
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
@@ -207,6 +214,63 @@ function AuthenticatedAppShell({
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  const navigateTo = useCallback(
+    (nextSection: SectionId, options?: { subject?: string | null; course?: Course | null }) => {
+      setStatusNote(null);
+      if (options && 'subject' in options) {
+        setOpenSubject(options.subject ?? null);
+      }
+      if (options && 'course' in options) {
+        setOpenCourse(options.course ?? null);
+      }
+      if (nextSection !== section) {
+        setNavHistory((prev) => [...prev, section]);
+        setSection(nextSection);
+      }
+    },
+    [section]
+  );
+
+  const handleGoBack = useCallback(() => {
+    setStatusNote(null);
+
+    // Si on est dans Cours, remonter d'abord : Cours ouvert -> Liste de la matière -> Liste des matières -> Écran précédent
+    if (section === 'courses') {
+      if (openCourse) {
+        setOpenCourse(null);
+        return;
+      }
+      if (openSubject) {
+        setOpenSubject(null);
+        return;
+      }
+    }
+
+    if (activeQuizId) {
+      setActiveQuizId(null);
+      setQuizAnswers({});
+      return;
+    }
+
+    if (activeDeckId) {
+      setActiveDeckId(null);
+      setCardIndex(0);
+      setShowBackCard(false);
+      return;
+    }
+
+    setNavHistory((prev) => {
+      if (prev.length === 0) {
+        setSection('dashboard');
+        return [];
+      }
+      const nextStack = [...prev];
+      const previousSection = nextStack.pop() || 'dashboard';
+      setSection(previousSection);
+      return nextStack;
+    });
+  }, [section, openCourse, openSubject, activeQuizId, activeDeckId]);
 
   useEffect(() => {
     if (profile) {
@@ -260,16 +324,29 @@ function AuthenticatedAppShell({
     }
   };
 
-  const filteredCourses = useMemo(
-    () =>
-      courses.filter(
-        (c) =>
-          matchesSerie(c as Course & { series?: string[] }, selectedSerie) &&
-          (!selectedSubjectFilter ||
-            c.subject.toLowerCase().includes(selectedSubjectFilter.toLowerCase()))
-      ),
-    [courses, selectedSerie, selectedSubjectFilter]
+  const serieCourses = useMemo(
+    () => courses.filter((c) => matchesSerie(c as Course & { series?: string[] }, selectedSerie)),
+    [courses, selectedSerie]
   );
+
+  const allSubjectsForSerie = useMemo(() => {
+    const baseSubjects = ALL_SUBJECTS_BY_SERIE[selectedSerie] || [
+      'Mathématiques',
+      'Physique-Chimie',
+      'SVT'
+    ];
+    const extraSubjects = serieCourses
+      .map((c) => c.subject?.trim())
+      .filter((subj): subj is string => Boolean(subj) && !baseSubjects.some((b) => belongsToSubject(subj, b)));
+
+    return Array.from(new Set([...baseSubjects, ...extraSubjects]));
+  }, [selectedSerie, serieCourses]);
+
+  const coursesForOpenSubject = useMemo(() => {
+    if (!openSubject) return [];
+    return serieCourses.filter((c) => belongsToSubject(c.subject, openSubject));
+  }, [serieCourses, openSubject]);
+
   const filteredAudios = useMemo(
     () => audios.filter((a) => a.serie === selectedSerie),
     [audios, selectedSerie]
@@ -339,6 +416,13 @@ function AuthenticatedAppShell({
     desktopNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
   }
 
+  const backLabel =
+    section === 'courses' && openCourse
+      ? openSubject || 'Cours'
+      : section === 'courses' && openSubject
+        ? 'Matières'
+        : 'Retour';
+
   return (
     <AudioProvider profile={profile}>
       {section === 'audio' ? (
@@ -346,9 +430,9 @@ function AuthenticatedAppShell({
           <AudioHub
             lessons={audios}
             serie={selectedSerie}
-            onBackToApp={() => setSection('dashboard')}
+            onBackToApp={handleGoBack}
           />
-          <MiniAudioPlayer onOpenAudioHub={() => setSection('audio')} hasBottomNav={false} />
+          <MiniAudioPlayer onOpenAudioHub={() => navigateTo('audio')} hasBottomNav={false} />
         </>
       ) : (
         <div
@@ -364,23 +448,30 @@ function AuthenticatedAppShell({
             <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="font-bold text-white text-base tracking-tight">MonBac</span>
-                <select
-                  value={selectedSerie}
-                  onChange={(e) => {
-                    setSelectedSerie(e.target.value as Serie);
-                    setSelectedSubjectFilter(null);
-                    setActiveQuizId(null);
-                    setActiveDeckId(null);
-                  }}
-                  aria-label="Choisir la série"
-                  className="bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2.5 py-1 text-xs font-semibold"
-                >
-                  {SERIES_LIST.map((s) => (
-                    <option key={s} value={s} className="bg-slate-900 text-white">
-                      Série {s}
-                    </option>
-                  ))}
-                </select>
+                {profile?.role === 'admin' ? (
+                  <select
+                    value={selectedSerie}
+                    onChange={(e) => {
+                      setSelectedSerie(e.target.value as Serie);
+                      setOpenSubject(null);
+                      setOpenCourse(null);
+                      setActiveQuizId(null);
+                      setActiveDeckId(null);
+                    }}
+                    aria-label="Choisir la série"
+                    className="bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2.5 py-1 text-xs font-semibold"
+                  >
+                    {SERIES_LIST.map((s) => (
+                      <option key={s} value={s} className="bg-slate-900 text-white">
+                        Série {s}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2.5 py-1 text-xs font-semibold">
+                    Série {selectedSerie}
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -416,8 +507,11 @@ function AuthenticatedAppShell({
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        setSection(item.id);
-                        setStatusNote(null);
+                        if (item.id === 'courses') {
+                          setOpenSubject(null);
+                          setOpenCourse(null);
+                        }
+                        navigateTo(item.id);
                       }}
                       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition ${
                         active
@@ -438,9 +532,23 @@ function AuthenticatedAppShell({
             className={`${
               isMobileChatView
                 ? 'max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6'
-                : 'max-w-6xl mx-auto px-4 py-5 sm:py-6 space-y-6'
+                : 'max-w-6xl mx-auto px-4 py-4 sm:py-6 space-y-5'
             }`}
           >
+            {/* Barre Retour présente sur chaque page hors accueil */}
+            {section !== 'dashboard' && !isMobileChatView && (
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleGoBack}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-white transition"
+                >
+                  <ArrowLeft className="w-4 h-4 text-emerald-400" />
+                  <span>Retour • {backLabel}</span>
+                </button>
+              </div>
+            )}
+
             {statusNote && !isMobileChatView && (
               <div className="bg-emerald-950/60 border border-emerald-700/60 text-emerald-200 rounded-xl px-4 py-2.5 text-sm">
                 {statusNote}
@@ -454,7 +562,7 @@ function AuthenticatedAppShell({
                   const active = section === tab.id;
                   const count =
                     tab.id === 'courses'
-                      ? filteredCourses.length
+                      ? serieCourses.length
                       : tab.id === 'annales'
                         ? filteredAnnales.length
                         : tab.id === 'quizzes'
@@ -466,9 +574,11 @@ function AuthenticatedAppShell({
                       key={tab.id}
                       type="button"
                       onClick={() => {
-                        setSection(tab.id);
+                        setOpenSubject(null);
+                        setOpenCourse(null);
                         setActiveQuizId(null);
                         setActiveDeckId(null);
+                        navigateTo(tab.id);
                       }}
                       className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition ${
                         active
@@ -495,15 +605,13 @@ function AuthenticatedAppShell({
 
             {section === 'dashboard' && (
               <div className="space-y-5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <div>
-                    <h1 className="text-xl sm:text-2xl font-bold text-white">
-                      Bonjour {profile?.first_name || 'Élève'} !
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-400">
-                      Préparation Baccalauréat • Série {selectedSerie}
-                    </p>
-                  </div>
+                <div>
+                  <h1 className="text-xl sm:text-2xl font-bold text-white">
+                    Bonjour {profile?.first_name || 'Élève'} !
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-400">
+                    Préparation Baccalauréat • Série {selectedSerie}
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -519,7 +627,7 @@ function AuthenticatedAppShell({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setSection('tania')}
+                      onClick={() => navigateTo('tania')}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition"
                     >
                       <span>Discuter avec Tania</span>
@@ -539,7 +647,7 @@ function AuthenticatedAppShell({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setSection('audio')}
+                      onClick={() => navigateTo('audio')}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs sm:text-sm font-semibold transition"
                     >
                       <Headphones className="w-4 h-4 text-emerald-400" />
@@ -551,15 +659,15 @@ function AuthenticatedAppShell({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
                   <button
                     type="button"
-                    onClick={() => setSection('courses')}
+                    onClick={() => navigateTo('courses', { subject: null, course: null })}
                     className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
                   >
                     <p className="text-xs text-slate-400">Cours — Série {selectedSerie}</p>
-                    <p className="text-2xl font-bold text-white mt-1">{filteredCourses.length}</p>
+                    <p className="text-2xl font-bold text-white mt-1">{serieCourses.length}</p>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSection('annales')}
+                    onClick={() => navigateTo('annales')}
                     className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
                   >
                     <p className="text-xs text-slate-400">Annales — Série {selectedSerie}</p>
@@ -567,7 +675,7 @@ function AuthenticatedAppShell({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSection('quizzes')}
+                    onClick={() => navigateTo('quizzes')}
                     className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
                   >
                     <p className="text-xs text-slate-400">Quiz — Série {selectedSerie}</p>
@@ -575,7 +683,7 @@ function AuthenticatedAppShell({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSection('flashcards')}
+                    onClick={() => navigateTo('flashcards')}
                     className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
                   >
                     <p className="text-xs text-slate-400">Flashcards — Série {selectedSerie}</p>
@@ -589,20 +697,15 @@ function AuthenticatedAppShell({
                   </h2>
                   <div className="space-y-2.5">
                     {keySubjects.map((subj) => {
-                      const countForSubject = courses.filter(
-                        (c) =>
-                          matchesSerie(c as Course & { series?: string[] }, selectedSerie) &&
-                          c.subject.toLowerCase().includes(subj.toLowerCase())
+                      const countForSubject = serieCourses.filter((c) =>
+                        belongsToSubject(c.subject, subj)
                       ).length;
 
                       return (
                         <button
                           key={subj}
                           type="button"
-                          onClick={() => {
-                            setSelectedSubjectFilter(subj);
-                            setSection('courses');
-                          }}
+                          onClick={() => navigateTo('courses', { subject: subj, course: null })}
                           className="w-full flex items-center justify-between bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 text-left transition"
                         >
                           <div>
@@ -613,7 +716,7 @@ function AuthenticatedAppShell({
                             </p>
                           </div>
                           <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium">
-                            <span>Réviser</span>
+                            <span>Voir les cours</span>
                             <ChevronRight className="w-4 h-4" />
                           </div>
                         </button>
@@ -624,57 +727,198 @@ function AuthenticatedAppShell({
               </div>
             )}
 
+            {/* ÉCRAN COURS : 1) Récents + Liste verticale des matières -> 2) Liste des cours -> 3) Lecture du cours */}
             {section === 'courses' && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-bold text-white">
-                    Cours — Série {selectedSerie}
-                    {selectedSubjectFilter ? ` • ${selectedSubjectFilter}` : ''}
-                  </h2>
-                  {selectedSubjectFilter && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedSubjectFilter(null)}
-                      className="text-xs text-emerald-400 hover:underline"
-                    >
-                      Toutes les matières
-                    </button>
-                  )}
-                </div>
+              <div className="space-y-5">
+                {openCourse ? (
+                  <article className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+                    <div className="space-y-1 border-b border-slate-800 pb-4">
+                      <p className="text-xs text-emerald-400 font-semibold">
+                        {openCourse.subject} • {openCourse.chapter}
+                      </p>
+                      <h2 className="text-xl sm:text-2xl font-bold text-white">{openCourse.title}</h2>
+                      {openCourse.summary && (
+                        <p className="text-sm text-slate-400 leading-relaxed pt-1">
+                          {openCourse.summary}
+                        </p>
+                      )}
+                    </div>
 
-                {filteredCourses.length === 0 ? (
-                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-2">
-                    <p className="text-sm text-slate-300">
-                      Aucun cours publié pour cette sélection pour le moment.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setSection('tania')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Demander une explication à Tania</span>
-                    </button>
+                    <div className="text-[15.5px] text-slate-200 leading-relaxed space-y-3 [&_h1]:text-lg [&_h1]:font-bold [&_h2]:text-base [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-bold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
+                      <ReactMarkdown>{openCourse.content}</ReactMarkdown>
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setOpenCourse(null)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                        <span>Retour à la liste des cours</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => navigateTo('tania')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
+                      >
+                        <Sparkles className="w-4 h-4" />
+                        <span>Poser une question à Tania</span>
+                      </button>
+                    </div>
+                  </article>
+                ) : openSubject ? (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs text-emerald-400 font-semibold">
+                          Série {selectedSerie} • Matière
+                        </p>
+                        <h2 className="text-xl font-bold text-white">{openSubject}</h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setOpenSubject(null)}
+                        className="text-xs font-semibold text-emerald-400 hover:underline"
+                      >
+                        Toutes les matières
+                      </button>
+                    </div>
+
+                    {coursesForOpenSubject.length === 0 ? (
+                      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
+                        <p className="text-sm text-slate-300">
+                          Aucun cours publié pour <strong>{openSubject}</strong> en Série{' '}
+                          {selectedSerie} pour le moment.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => navigateTo('tania')}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Réviser {openSubject} avec Tania IA</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {coursesForOpenSubject.map((c, idx) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setOpenCourse(c)}
+                            className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 text-left transition"
+                          >
+                            <div className="flex items-start gap-3 min-w-0">
+                              <span className="w-7 h-7 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/50 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
+                                {idx + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <h3 className="font-semibold text-white text-sm sm:text-base truncate">
+                                  {c.title}
+                                </h3>
+                                <p className="text-xs text-emerald-400 font-medium mt-0.5">
+                                  {c.chapter}
+                                </p>
+                                {c.summary && (
+                                  <p className="text-xs text-slate-400 line-clamp-2 mt-1">
+                                    {c.summary}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <ChevronRight className="w-5 h-5 text-emerald-400 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {filteredCourses.map((c) => (
-                      <article
-                        key={c.id}
-                        className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2.5"
-                      >
-                        <p className="text-xs text-emerald-400 font-semibold">
-                          {c.subject} • {c.chapter}
-                        </p>
-                        <h3 className="font-bold text-white text-base">{c.title}</h3>
-                        <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                          {c.summary}
-                        </p>
-                        <div className="pt-3 text-sm text-slate-200 leading-relaxed border-t border-slate-800 prose prose-sm max-w-none dark:prose-invert">
-                          <ReactMarkdown>{c.content}</ReactMarkdown>
+                  <div className="space-y-6">
+                    <div>
+                      <h2 className="text-xl font-bold text-white">
+                        Cours — Série {selectedSerie}
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-400">
+                        Reprends un cours récent ou choisis une matière ci-dessous.
+                      </p>
+                    </div>
+
+                    {/* Section Récents (cartes horizontales inspirées de la capture 1) */}
+                    {serieCourses.length > 0 && (
+                      <section className="space-y-2.5">
+                        <h3 className="text-sm font-bold text-white">Récents</h3>
+                        <div className="flex gap-3 overflow-x-auto pb-2">
+                          {serieCourses.slice(0, 6).map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => setOpenCourse(c)}
+                              className="shrink-0 w-56 text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/60 rounded-2xl p-3.5 flex flex-col justify-between gap-2 transition"
+                            >
+                              <div className="space-y-1">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 text-[11px] font-semibold">
+                                  {c.subject}
+                                </span>
+                                <p className="font-bold text-white text-sm line-clamp-2 pt-0.5">
+                                  {c.title}
+                                </p>
+                                <p className="text-xs text-slate-400 line-clamp-1">{c.chapter}</p>
+                              </div>
+                              <span className="text-xs font-semibold text-emerald-400 inline-flex items-center gap-1">
+                                <span>Lire le cours</span>
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </span>
+                            </button>
+                          ))}
                         </div>
-                      </article>
-                    ))}
+                      </section>
+                    )}
+
+                    {/* Liste verticale de toutes les matières de la série de l'élève */}
+                    <section className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold text-white">
+                          Liste des matières — Série {selectedSerie}
+                        </h3>
+                        <span className="text-xs text-slate-400">
+                          {allSubjectsForSerie.length} matières
+                        </span>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {allSubjectsForSerie.map((subj, idx) => {
+                          const count = serieCourses.filter((c) =>
+                            belongsToSubject(c.subject, subj)
+                          ).length;
+
+                          return (
+                            <button
+                              key={subj}
+                              type="button"
+                              onClick={() => setOpenSubject(subj)}
+                              className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 text-left transition"
+                            >
+                              <div className="flex items-center gap-3.5 min-w-0">
+                                <span className="w-8 h-8 rounded-xl bg-emerald-950 text-emerald-300 border border-emerald-700/40 flex items-center justify-center text-xs font-bold shrink-0">
+                                  {idx + 1}
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-white text-sm sm:text-base truncate">
+                                    {subj}
+                                  </p>
+                                  <p className="text-xs text-slate-400 mt-0.5">
+                                    {count} {count > 1 ? 'cours disponibles' : 'cours disponible'}
+                                  </p>
+                                </div>
+                              </div>
+                              <ChevronRight className="w-5 h-5 text-emerald-400 shrink-0" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
                   </div>
                 )}
               </div>
@@ -702,14 +946,14 @@ function AuthenticatedAppShell({
                           </p>
                           <h3 className="font-semibold text-white text-base">{an.title}</h3>
                         </div>
-                        <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-200 leading-relaxed">
+                        <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-200 leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
                           <ReactMarkdown>{an.subject_content}</ReactMarkdown>
                         </div>
                         <details className="bg-emerald-950/20 border border-emerald-800/40 rounded-xl p-3.5">
                           <summary className="cursor-pointer text-sm font-medium text-emerald-300">
                             Voir le corrigé détaillé
                           </summary>
-                          <div className="mt-2 text-sm text-slate-200 leading-relaxed">
+                          <div className="mt-2 text-sm text-slate-200 leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
                             <ReactMarkdown>{an.correction_content}</ReactMarkdown>
                           </div>
                         </details>
@@ -945,10 +1189,10 @@ function AuthenticatedAppShell({
             )}
 
             {section === 'tania' && (
-              <TaniaWorkspace
+              <TaniaChat
                 profile={profile}
                 selectedSerie={selectedSerie}
-                onBackHome={() => setSection('dashboard')}
+                onBack={handleGoBack}
               />
             )}
 
@@ -1080,7 +1324,7 @@ function AuthenticatedAppShell({
           </main>
 
           <MiniAudioPlayer
-            onOpenAudioHub={() => setSection('audio')}
+            onOpenAudioHub={() => navigateTo('audio')}
             hasBottomNav={!isMobileChatView}
           />
 
@@ -1095,8 +1339,11 @@ function AuthenticatedAppShell({
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        setSection(item.id);
-                        setStatusNote(null);
+                        if (item.id === 'courses') {
+                          setOpenSubject(null);
+                          setOpenCourse(null);
+                        }
+                        navigateTo(item.id);
                       }}
                       className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition ${
                         active
@@ -1230,7 +1477,7 @@ export function App() {
           }
         });
         if (error) throw error;
-        if (data.user) {
+        if (data.session && data.user) {
           await supabase.from('profiles').upsert({
             id: data.user.id,
             email: email.trim(),
