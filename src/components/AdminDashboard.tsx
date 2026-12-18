@@ -12,11 +12,22 @@ const SUBJECTS_LIST = [
   "Histoire-Géographie",
 ];
 
-export function AdminDashboard() {
+interface AdminDashboardProps {
+  courses?: unknown[];
+  audios?: unknown[];
+  annales?: unknown[];
+  quizzes?: unknown[];
+  flashcards?: unknown[];
+  onRefresh?: () => void;
+  [key: string]: unknown;
+}
+
+export function AdminDashboard(props: AdminDashboardProps) {
   const [selectedSeries, setSelectedSeries] = useState("S1");
   const [selectedSubject, setSelectedSubject] = useState("Mathématiques");
   const [title, setTitle] = useState("");
   const [chapter, setChapter] = useState("");
+  const [orderNum, setOrderNum] = useState(1);
   const [shortSummary, setShortSummary] = useState("");
   const [detailedContent, setDetailedContent] = useState("");
 
@@ -70,6 +81,7 @@ export function AdminDashboard() {
       const { error } = await supabase.from("cours").insert({
         titre: title.trim(),
         chapitre: chapter.trim(),
+        ordre: Number(orderNum) || 1,
         resume_court: shortSummary.trim(),
         contenu: detailedContent.trim(),
         matiere: selectedSubject,
@@ -78,7 +90,11 @@ export function AdminDashboard() {
       });
 
       if (error) throw error;
+
       setStatusMessage("Cours enregistré dans Supabase.");
+      if (typeof props.onRefresh === "function") {
+        props.onRefresh();
+      }
     } catch (err) {
       setPdfError(
         err instanceof Error ? err.message : "Erreur lors de l'enregistrement."
@@ -90,7 +106,12 @@ export function AdminDashboard() {
 
   return (
     <div className="mx-auto max-w-3xl p-4 space-y-5">
-      <h1 className="text-xl font-bold">Ajouter un cours (Admin)</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl font-bold">Ajouter un cours (Admin)</h1>
+        <span className="text-xs text-slate-400">
+          {Array.isArray(props.courses) ? `${props.courses.length} cours` : ""}
+        </span>
+      </div>
 
       <form onSubmit={handleSaveCourse} className="space-y-4">
         <div className="flex flex-wrap gap-2">
@@ -157,13 +178,23 @@ export function AdminDashboard() {
           className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
         />
 
-        <input
-          type="text"
-          placeholder="Chapitre"
-          value={chapter}
-          onChange={(e) => setChapter(e.target.value)}
-          className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
-        />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <input
+            type="text"
+            placeholder="Chapitre"
+            value={chapter}
+            onChange={(e) => setChapter(e.target.value)}
+            className="sm:col-span-2 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+          />
+          <input
+            type="number"
+            min={1}
+            placeholder="Ordre"
+            value={orderNum}
+            onChange={(e) => setOrderNum(Number(e.target.value) || 1)}
+            className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+          />
+        </div>
 
         <textarea
           rows={3}
