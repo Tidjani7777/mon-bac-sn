@@ -23,20 +23,31 @@ export interface ExtractedCourseFromPdf {
   contenu_detaille: string;
 }
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const base64 = String(reader.result || '').split(',')[1];
-      if (!base64) {
-        reject(new Error('Impossible de lire le fichier PDF.'));
-        return;
-      }
-      resolve(base64);
-    };
-    reader.onerror = () => reject(new Error('Erreur de lecture du PDF.'));
-    reader.readAsDataURL(file);
-  });
+async function extractTextFromPdfFile(file: File): Promise<string> {
+  // Extraction légère sans dépendance externe : fonctionne sur les PDF contenant du texte sélectionnable
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const decoder = new TextDecoder('latin1');
+  const raw = decoder.decode(bytes);
+
+  const chunks: string[] = [];
+  const textMatches = raw.match(/\(([^()\\]{2,})\)/g) || [];
+  for (const match of textMatches) {
+    const cleaned = match
+      .slice(1, -1)
+      .replace(/\\n/g, ' ')
+      .replace(/\\r/g, ' ')
+      .replace(/\\\(/g, '(')
+      .replace(/\\\)/g, ')')
+      .replace(/[^\x20-\x7E\u00C0-\u024F\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length > 2) {
+      chunks.push(cleaned);
+    }
+  }
+
+  return chunks.join('\n').slice(0, 45000);
 }
 
 export async function getRemainingTaniaQuota(): Promise<number | null> {
@@ -97,7 +108,13 @@ export async function extractCourseFromPdf(params: {
     throw new Error('PDF > 15 Mo : découpe-le par chapitre.');
   }
 
-  const pdfBase64 = await fileToBase64(params.file);
+  const pdfText = await extractTextFromPdfFile(params.file);
+
+  if (!pdfText.trim()) {
+    throw new Error(
+      'Aucun texte détecté dans ce PDF (probablement un scan). Utilise un OCR ou colle le texte directement.'
+    );
+  }
 
   const { data, error } = await supabase.functions.invoke('admin-ai', {
     body: {
@@ -105,7 +122,7 @@ export async function extractCourseFromPdf(params: {
       fileName: params.file.name,
       series: params.series,
       subject: params.subject,
-      pdfBase64
+      pdfText
     }
   });
 
