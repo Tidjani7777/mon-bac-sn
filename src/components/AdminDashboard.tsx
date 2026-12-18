@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { extractCourseFromPdf } from "../lib/ai";
 import { supabase } from "../lib/supabase";
 
@@ -46,6 +46,42 @@ interface GeneratedFlashcardItem {
   back: string;
 }
 
+interface CourseRow {
+  id: string;
+  title?: string;
+  chapter?: string;
+  summary?: string;
+  content?: string;
+  subject?: string;
+  series?: string[];
+  order_num?: number;
+}
+
+interface QuizRow {
+  id: string;
+  title?: string;
+  subject?: string;
+  series?: string[];
+  questions?: unknown;
+}
+
+interface AnnaleRow {
+  id: string;
+  title?: string;
+  year?: number;
+  subject?: string;
+  series?: string[];
+  content?: string;
+  correction?: string;
+}
+
+interface DeckRow {
+  id: string;
+  title?: string;
+  subject?: string;
+  series?: string[];
+}
+
 function stripCodeFences(raw: string): string {
   return raw
     .replace(/^```json\s*/i, "")
@@ -72,6 +108,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   // --- Bloc Cours (conservé tel quel) ---
   const [selectedSeries, setSelectedSeries] = useState<string[]>(["S1"]);
   const [selectedSubject, setSelectedSubject] = useState("Mathématiques");
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [chapter, setChapter] = useState("");
   const [orderNum, setOrderNum] = useState(1);
@@ -84,6 +121,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // --- Bloc Génération IA : Quiz ---
+  const [editingQuizId, setEditingQuizId] = useState<string | null>(null);
   const [quizTitle, setQuizTitle] = useState("");
   const [quizCount, setQuizCount] = useState(5);
   const [quizPreview, setQuizPreview] = useState("");
@@ -91,6 +129,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   const [isSavingQuiz, setIsSavingQuiz] = useState(false);
 
   // --- Bloc Génération IA : Annales ---
+  const [editingAnnaleId, setEditingAnnaleId] = useState<string | null>(null);
   const [annaleTitle, setAnnaleTitle] = useState("");
   const [annaleYear, setAnnaleYear] = useState(new Date().getFullYear());
   const [annaleSubjectText, setAnnaleSubjectText] = useState("");
@@ -99,11 +138,54 @@ export function AdminDashboard(props: AdminDashboardProps) {
   const [isSavingAnnale, setIsSavingAnnale] = useState(false);
 
   // --- Bloc Génération IA : Flashcards ---
+  const [editingDeckId, setEditingDeckId] = useState<string | null>(null);
   const [deckTitle, setDeckTitle] = useState("");
   const [cardsCount, setCardsCount] = useState(8);
   const [flashcardsPreview, setFlashcardsPreview] = useState("");
   const [isGeneratingCards, setIsGeneratingCards] = useState(false);
   const [isSavingCards, setIsSavingCards] = useState(false);
+
+  // --- Listes + sélection multiple ---
+  const [coursesList, setCoursesList] = useState<CourseRow[]>([]);
+  const [quizzesList, setQuizzesList] = useState<QuizRow[]>([]);
+  const [annalesList, setAnnalesList] = useState<AnnaleRow[]>([]);
+  const [decksList, setDecksList] = useState<DeckRow[]>([]);
+
+  const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>([]);
+  const [selectedQuizIds, setSelectedQuizIds] = useState<string[]>([]);
+  const [selectedAnnaleIds, setSelectedAnnaleIds] = useState<string[]>([]);
+  const [selectedDeckIds, setSelectedDeckIds] = useState<string[]>([]);
+  const [isLoadingLists, setIsLoadingLists] = useState(false);
+
+  async function loadAllContents() {
+    setIsLoadingLists(true);
+    try {
+      const [cRes, qRes, aRes, dRes] = await Promise.all([
+        supabase.from("courses").select("*").order("id", { ascending: false }),
+        supabase.from("quizzes").select("*").order("id", { ascending: false }),
+        supabase.from("annales").select("*").order("id", { ascending: false }),
+        supabase.from("flashcard_decks").select("*").order("id", { ascending: false }),
+      ]);
+      if (!cRes.error && Array.isArray(cRes.data)) setCoursesList(cRes.data as CourseRow[]);
+      if (!qRes.error && Array.isArray(qRes.data)) setQuizzesList(qRes.data as QuizRow[]);
+      if (!aRes.error && Array.isArray(aRes.data)) setAnnalesList(aRes.data as AnnaleRow[]);
+      if (!dRes.error && Array.isArray(dRes.data)) setDecksList(dRes.data as DeckRow[]);
+    } finally {
+      setIsLoadingLists(false);
+    }
+  }
+
+  useEffect(() => {
+    loadAllContents();
+  }, []);
+
+  function toggleSelection(id: string, current: string[], setter: (ids: string[]) => void) {
+    setter(current.includes(id) ? current.filter((x) => x !== id) : [...current, id]);
+  }
+
+  function toggleSelectAll(allIds: string[], current: string[], setter: (ids: string[]) => void) {
+    setter(current.length === allIds.length ? [] : allIds);
+  }
 
   function toggleSeries(serie: string) {
     setSelectedSeries((prev) => {
@@ -126,7 +208,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     return (data || {}) as Record<string, unknown>;
   }
 
-  // --- Handlers Cours (inchangés) ---
+  // --- Handlers Cours (inchangés + édition/suppression) ---
   async function handlePdfUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -184,7 +266,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
         published: true,
       };
 
-      const { error } = await supabase.from("courses").insert(payload);
+      const query = editingCourseId
+        ? supabase.from("courses").update(payload).eq("id", editingCourseId)
+        : supabase.from("courses").insert(payload);
+
+      const { error } = await query;
 
       if (error) {
         const msg = error.message || "";
@@ -198,19 +284,21 @@ export function AdminDashboard(props: AdminDashboardProps) {
             subject: selectedSubject,
             series: selectedSeries,
           };
-          const retry = await supabase.from("courses").insert(fallbackPayload);
+          const retry = editingCourseId
+            ? await supabase.from("courses").update(fallbackPayload).eq("id", editingCourseId)
+            : await supabase.from("courses").insert(fallbackPayload);
           if (retry.error) throw retry.error;
         } else {
           throw error;
         }
       }
 
+      setEditingCourseId(null);
       setStatusMessage(
         `Cours enregistré dans courses pour les séries : ${selectedSeries.join(", ")}.`
       );
-      if (typeof props.onRefresh === "function") {
-        props.onRefresh();
-      }
+      await loadAllContents();
+      props.onRefresh?.();
     } catch (err) {
       setPdfError(
         err instanceof Error ? err.message : "Erreur lors de l'enregistrement."
@@ -218,6 +306,32 @@ export function AdminDashboard(props: AdminDashboardProps) {
     } finally {
       setIsSaving(false);
     }
+  }
+
+  function startEditCourse(row: CourseRow) {
+    setEditingCourseId(row.id);
+    setTitle(row.title || "");
+    setChapter(row.chapter || "");
+    setOrderNum(Number(row.order_num) || 1);
+    setShortSummary(row.summary || "");
+    setDetailedContent(row.content || "");
+    if (row.subject) setSelectedSubject(row.subject);
+    if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
+    setActiveTab("courses");
+  }
+
+  async function deleteCourses(ids: string[]) {
+    if (ids.length === 0) return;
+    const { error } = await supabase.from("courses").delete().in("id", ids);
+    if (error) {
+      setPdfError(error.message);
+      return;
+    }
+    setSelectedCourseIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (editingCourseId && ids.includes(editingCourseId)) setEditingCourseId(null);
+    setStatusMessage(`${ids.length} cours supprimé(s).`);
+    await loadAllContents();
+    props.onRefresh?.();
   }
 
   // --- Handler Quiz IA ---
@@ -265,21 +379,54 @@ export function AdminDashboard(props: AdminDashboardProps) {
         ? (parsed?.questions as GeneratedQuizItem[])
         : [];
 
-      const { error } = await supabase.from("quizzes").insert({
+      const payload = {
         title: String(parsed?.title || quizTitle.trim()),
         subject: selectedSubject,
         series: selectedSeries,
         questions: questions.length > 0 ? questions : quizPreview.trim(),
-      });
+      };
+
+      const { error } = editingQuizId
+        ? await supabase.from("quizzes").update(payload).eq("id", editingQuizId)
+        : await supabase.from("quizzes").insert(payload);
       if (error) throw error;
 
+      setEditingQuizId(null);
       setStatusMessage("Quiz enregistré dans Supabase.");
+      await loadAllContents();
       props.onRefresh?.();
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : "Erreur sauvegarde quiz.");
     } finally {
       setIsSavingQuiz(false);
     }
+  }
+
+  function startEditQuiz(row: QuizRow) {
+    setEditingQuizId(row.id);
+    setQuizTitle(row.title || "");
+    if (row.subject) setSelectedSubject(row.subject);
+    if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
+    setQuizPreview(
+      typeof row.questions === "string"
+        ? row.questions
+        : JSON.stringify({ title: row.title || "", questions: row.questions || [] }, null, 2)
+    );
+    setActiveTab("quiz");
+  }
+
+  async function deleteQuizzes(ids: string[]) {
+    if (ids.length === 0) return;
+    const { error } = await supabase.from("quizzes").delete().in("id", ids);
+    if (error) {
+      setPdfError(error.message);
+      return;
+    }
+    setSelectedQuizIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (editingQuizId && ids.includes(editingQuizId)) setEditingQuizId(null);
+    setStatusMessage(`${ids.length} quiz supprimé(s).`);
+    await loadAllContents();
+    props.onRefresh?.();
   }
 
   // --- Handler Annales IA ---
@@ -329,23 +476,54 @@ export function AdminDashboard(props: AdminDashboardProps) {
     }
     setIsSavingAnnale(true);
     try {
-      const { error } = await supabase.from("annales").insert({
+      const payload = {
         title: annaleTitle.trim(),
         year: Number(annaleYear) || new Date().getFullYear(),
         subject: selectedSubject,
         series: selectedSeries,
         content: annaleSubjectText.trim(),
         correction: annaleCorrection.trim(),
-      });
+      };
+
+      const { error } = editingAnnaleId
+        ? await supabase.from("annales").update(payload).eq("id", editingAnnaleId)
+        : await supabase.from("annales").insert(payload);
       if (error) throw error;
 
+      setEditingAnnaleId(null);
       setStatusMessage("Annale enregistrée dans Supabase.");
+      await loadAllContents();
       props.onRefresh?.();
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : "Erreur sauvegarde annale.");
     } finally {
       setIsSavingAnnale(false);
     }
+  }
+
+  function startEditAnnale(row: AnnaleRow) {
+    setEditingAnnaleId(row.id);
+    setAnnaleTitle(row.title || "");
+    setAnnaleYear(Number(row.year) || new Date().getFullYear());
+    setAnnaleSubjectText(row.content || "");
+    setAnnaleCorrection(row.correction || "");
+    if (row.subject) setSelectedSubject(row.subject);
+    if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
+    setActiveTab("annales");
+  }
+
+  async function deleteAnnales(ids: string[]) {
+    if (ids.length === 0) return;
+    const { error } = await supabase.from("annales").delete().in("id", ids);
+    if (error) {
+      setPdfError(error.message);
+      return;
+    }
+    setSelectedAnnaleIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (editingAnnaleId && ids.includes(editingAnnaleId)) setEditingAnnaleId(null);
+    setStatusMessage(`${ids.length} annale(s) supprimée(s).`);
+    await loadAllContents();
+    props.onRefresh?.();
   }
 
   // --- Handler Flashcards IA ---
@@ -393,23 +571,37 @@ export function AdminDashboard(props: AdminDashboardProps) {
         ? (parsed?.cards as GeneratedFlashcardItem[])
         : [];
 
-      const { data: deck, error: deckError } = await supabase
-        .from("flashcard_decks")
-        .insert({
-          title: String(parsed?.title || deckTitle.trim()),
-          subject: selectedSubject,
-          series: selectedSeries,
-        })
-        .select("id")
-        .single();
+      let deckId = editingDeckId;
+      if (deckId) {
+        const { error: updErr } = await supabase
+          .from("flashcard_decks")
+          .update({
+            title: String(parsed?.title || deckTitle.trim()),
+            subject: selectedSubject,
+            series: selectedSeries,
+          })
+          .eq("id", deckId);
+        if (updErr) throw updErr;
+        await supabase.from("flashcards").delete().eq("deck_id", deckId);
+      } else {
+        const { data: deck, error: deckError } = await supabase
+          .from("flashcard_decks")
+          .insert({
+            title: String(parsed?.title || deckTitle.trim()),
+            subject: selectedSubject,
+            series: selectedSeries,
+          })
+          .select("id")
+          .single();
+        if (deckError) throw deckError;
+        deckId = deck?.id || null;
+      }
 
-      if (deckError) throw deckError;
-
-      if (deck?.id && cards.length > 0) {
+      if (deckId && cards.length > 0) {
         const rows = cards
           .filter((c) => c?.front && c?.back)
           .map((c, idx) => ({
-            deck_id: deck.id,
+            deck_id: deckId,
             front: String(c.front).trim(),
             back: String(c.back).trim(),
             order_num: idx + 1,
@@ -420,7 +612,9 @@ export function AdminDashboard(props: AdminDashboardProps) {
         }
       }
 
+      setEditingDeckId(null);
       setStatusMessage("Deck de flashcards enregistré dans Supabase.");
+      await loadAllContents();
       props.onRefresh?.();
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : "Erreur sauvegarde flashcards.");
@@ -429,12 +623,43 @@ export function AdminDashboard(props: AdminDashboardProps) {
     }
   }
 
+  async function startEditDeck(row: DeckRow) {
+    setEditingDeckId(row.id);
+    setDeckTitle(row.title || "");
+    if (row.subject) setSelectedSubject(row.subject);
+    if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
+    const { data: cards } = await supabase
+      .from("flashcards")
+      .select("front,back")
+      .eq("deck_id", row.id)
+      .order("order_num", { ascending: true });
+    setFlashcardsPreview(
+      JSON.stringify({ title: row.title || "", cards: cards || [] }, null, 2)
+    );
+    setActiveTab("flashcards");
+  }
+
+  async function deleteDecks(ids: string[]) {
+    if (ids.length === 0) return;
+    await supabase.from("flashcards").delete().in("deck_id", ids);
+    const { error } = await supabase.from("flashcard_decks").delete().in("id", ids);
+    if (error) {
+      setPdfError(error.message);
+      return;
+    }
+    setSelectedDeckIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (editingDeckId && ids.includes(editingDeckId)) setEditingDeckId(null);
+    setStatusMessage(`${ids.length} deck(s) supprimé(s).`);
+    await loadAllContents();
+    props.onRefresh?.();
+  }
+
   return (
     <div className="mx-auto max-w-4xl p-4 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold">Administration MonBac (IA)</h1>
         <span className="text-xs text-slate-400">
-          {Array.isArray(props.courses) ? `${props.courses.length} cours` : ""}
+          {coursesList.length} cours · {quizzesList.length} quiz · {annalesList.length} annales · {decksList.length} flashcards
         </span>
       </div>
 
@@ -527,227 +752,526 @@ export function AdminDashboard(props: AdminDashboardProps) {
 
       {/* ONGLET 1 : COURS (inchangé) */}
       {activeTab === "courses" && (
-        <form onSubmit={handleSaveCourse} className="space-y-4">
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2">
-            <label className="block text-sm font-medium">
-              Importer un PDF (copie complète du cours par IA)
-            </label>
-            <input
-              type="file"
-              accept="application/pdf"
-              disabled={isExtractingPdf}
-              onChange={handlePdfUpload}
-              className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-2 file:text-white hover:file:bg-emerald-700"
-            />
-            {isExtractingPdf && (
-              <p className="text-xs text-emerald-500">
-                Extraction du PDF en cours... cela peut prendre quelques secondes.
-              </p>
-            )}
-          </div>
+        <div className="space-y-6">
+          <form onSubmit={handleSaveCourse} className="space-y-4">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2">
+              <label className="block text-sm font-medium">
+                Importer un PDF (copie complète du cours par IA)
+              </label>
+              <input
+                type="file"
+                accept="application/pdf"
+                disabled={isExtractingPdf}
+                onChange={handlePdfUpload}
+                className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-2 file:text-white hover:file:bg-emerald-700"
+              />
+              {isExtractingPdf && (
+                <p className="text-xs text-emerald-500">
+                  Extraction du PDF en cours... cela peut prendre quelques secondes.
+                </p>
+              )}
+            </div>
 
-          <input
-            type="text"
-            placeholder="Titre de la leçon"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
-          />
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <input
               type="text"
-              placeholder="Chapitre"
-              value={chapter}
-              onChange={(e) => setChapter(e.target.value)}
-              className="sm:col-span-2 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
-            />
-            <input
-              type="number"
-              min={1}
-              placeholder="Ordre"
-              value={orderNum}
-              onChange={(e) => setOrderNum(Number(e.target.value) || 1)}
+              placeholder="Titre de la leçon"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
               className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
             />
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                placeholder="Chapitre"
+                value={chapter}
+                onChange={(e) => setChapter(e.target.value)}
+                className="sm:col-span-2 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+              <input
+                type="number"
+                min={1}
+                placeholder="Ordre"
+                value={orderNum}
+                onChange={(e) => setOrderNum(Number(e.target.value) || 1)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+            </div>
+
+            <textarea
+              rows={3}
+              placeholder="Résumé court"
+              value={shortSummary}
+              onChange={(e) => setShortSummary(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+            />
+
+            <textarea
+              rows={12}
+              placeholder="Contenu détaillé"
+              value={detailedContent}
+              onChange={(e) => setDetailedContent(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+            />
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {isSaving
+                  ? "Enregistrement..."
+                  : editingCourseId
+                    ? "Mettre à jour le cours"
+                    : "Enregistrer le cours"}
+              </button>
+              {editingCourseId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCourseId(null);
+                    setTitle("");
+                    setChapter("");
+                    setShortSummary("");
+                    setDetailedContent("");
+                  }}
+                  className="rounded-lg bg-slate-700 px-3 py-2 text-sm text-white"
+                >
+                  Annuler l'édition
+                </button>
+              )}
+            </div>
+          </form>
+
+          {/* Liste Cours enregistrés + sélection multiple */}
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={coursesList.length > 0 && selectedCourseIds.length === coursesList.length}
+                  onChange={() =>
+                    toggleSelectAll(
+                      coursesList.map((c) => c.id),
+                      selectedCourseIds,
+                      setSelectedCourseIds
+                    )
+                  }
+                />
+                Cours enregistrés ({coursesList.length})
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={loadAllContents}
+                  className="rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+                >
+                  {isLoadingLists ? "Chargement..." : "Actualiser"}
+                </button>
+                {selectedCourseIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => deleteCourses(selectedCourseIds)}
+                    className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                  >
+                    Supprimer ({selectedCourseIds.length})
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="divide-y divide-slate-800">
+              {coursesList.map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <label className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedCourseIds.includes(row.id)}
+                      onChange={() =>
+                        toggleSelection(row.id, selectedCourseIds, setSelectedCourseIds)
+                      }
+                    />
+                    <span className="truncate font-medium">{row.title || "Sans titre"}</span>
+                    <span className="shrink-0 text-xs text-slate-400">
+                      {row.subject || ""} {Array.isArray(row.series) ? `· ${row.series.join(", ")}` : ""}
+                    </span>
+                  </label>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEditCourse(row)}
+                      className="rounded bg-slate-800 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-700"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteCourses([row.id])}
+                      className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-
-          <textarea
-            rows={3}
-            placeholder="Résumé court"
-            value={shortSummary}
-            onChange={(e) => setShortSummary(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
-          />
-
-          <textarea
-            rows={12}
-            placeholder="Contenu détaillé"
-            value={detailedContent}
-            onChange={(e) => setDetailedContent(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
-          />
-
-          <button
-            type="submit"
-            disabled={isSaving}
-            className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-          >
-            {isSaving ? "Enregistrement..." : "Enregistrer le cours"}
-          </button>
-        </form>
+        </div>
       )}
 
       {/* ONGLET 2 : QUIZ IA */}
       {activeTab === "quiz" && (
-        <form onSubmit={handleSaveQuiz} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <input
-              type="text"
-              placeholder="Titre du cours (ex: Transmission de l'influx nerveux)"
-              value={quizTitle}
-              onChange={(e) => setQuizTitle(e.target.value)}
-              className="sm:col-span-3 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+        <div className="space-y-6">
+          <form onSubmit={handleSaveQuiz} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <input
+                type="text"
+                placeholder="Titre du cours (ex: Transmission de l'influx nerveux)"
+                value={quizTitle}
+                onChange={(e) => setQuizTitle(e.target.value)}
+                className="sm:col-span-3 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+              <input
+                type="number"
+                min={3}
+                max={15}
+                value={quizCount}
+                onChange={(e) => setQuizCount(Number(e.target.value) || 5)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={isGeneratingQuiz}
+              onClick={handleGenerateQuiz}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {isGeneratingQuiz ? "Génération du quiz..." : "Générer le quiz avec l'IA"}
+            </button>
+
+            <textarea
+              rows={12}
+              placeholder="Aperçu JSON du quiz généré..."
+              value={quizPreview}
+              onChange={(e) => setQuizPreview(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white font-mono"
             />
-            <input
-              type="number"
-              min={3}
-              max={15}
-              value={quizCount}
-              onChange={(e) => setQuizCount(Number(e.target.value) || 5)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
-            />
+
+            <button
+              type="submit"
+              disabled={isSavingQuiz}
+              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {isSavingQuiz
+                ? "Enregistrement..."
+                : editingQuizId
+                  ? "Mettre à jour le quiz"
+                  : "Enregistrer le quiz"}
+            </button>
+          </form>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={quizzesList.length > 0 && selectedQuizIds.length === quizzesList.length}
+                  onChange={() =>
+                    toggleSelectAll(
+                      quizzesList.map((q) => q.id),
+                      selectedQuizIds,
+                      setSelectedQuizIds
+                    )
+                  }
+                />
+                Quiz enregistrés ({quizzesList.length})
+              </label>
+              {selectedQuizIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => deleteQuizzes(selectedQuizIds)}
+                  className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Supprimer ({selectedQuizIds.length})
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-slate-800">
+              {quizzesList.map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <label className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedQuizIds.includes(row.id)}
+                      onChange={() =>
+                        toggleSelection(row.id, selectedQuizIds, setSelectedQuizIds)
+                      }
+                    />
+                    <span className="truncate font-medium">{row.title || "Sans titre"}</span>
+                    <span className="shrink-0 text-xs text-slate-400">{row.subject || ""}</span>
+                  </label>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEditQuiz(row)}
+                      className="rounded bg-slate-800 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-700"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteQuizzes([row.id])}
+                      className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-
-          <button
-            type="button"
-            disabled={isGeneratingQuiz}
-            onClick={handleGenerateQuiz}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {isGeneratingQuiz ? "Génération du quiz..." : "Générer le quiz avec l'IA"}
-          </button>
-
-          <textarea
-            rows={12}
-            placeholder="Aperçu JSON du quiz généré..."
-            value={quizPreview}
-            onChange={(e) => setQuizPreview(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white font-mono"
-          />
-
-          <button
-            type="submit"
-            disabled={isSavingQuiz}
-            className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-          >
-            {isSavingQuiz ? "Enregistrement..." : "Enregistrer le quiz"}
-          </button>
-        </form>
+        </div>
       )}
 
       {/* ONGLET 3 : ANNALES IA */}
       {activeTab === "annales" && (
-        <form onSubmit={handleSaveAnnale} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <input
-              type="text"
-              placeholder="Titre / thème de l'annale"
-              value={annaleTitle}
-              onChange={(e) => setAnnaleTitle(e.target.value)}
-              className="sm:col-span-3 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
-            />
-            <input
-              type="number"
-              min={2000}
-              max={2030}
-              value={annaleYear}
-              onChange={(e) => setAnnaleYear(Number(e.target.value) || 2026)}
+        <div className="space-y-6">
+          <form onSubmit={handleSaveAnnale} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <input
+                type="text"
+                placeholder="Titre / thème de l'annale"
+                value={annaleTitle}
+                onChange={(e) => setAnnaleTitle(e.target.value)}
+                className="sm:col-span-3 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+              <input
+                type="number"
+                min={2000}
+                max={2030}
+                value={annaleYear}
+                onChange={(e) => setAnnaleYear(Number(e.target.value) || 2026)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={isGeneratingAnnale}
+              onClick={handleGenerateAnnale}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {isGeneratingAnnale ? "Génération de l'annale..." : "Générer l'annale avec l'IA"}
+            </button>
+
+            <textarea
+              rows={8}
+              placeholder="Énoncé du sujet"
+              value={annaleSubjectText}
+              onChange={(e) => setAnnaleSubjectText(e.target.value)}
               className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
             />
+
+            <textarea
+              rows={8}
+              placeholder="Corrigé détaillé"
+              value={annaleCorrection}
+              onChange={(e) => setAnnaleCorrection(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+            />
+
+            <button
+              type="submit"
+              disabled={isSavingAnnale}
+              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {isSavingAnnale
+                ? "Enregistrement..."
+                : editingAnnaleId
+                  ? "Mettre à jour l'annale"
+                  : "Enregistrer l'annale"}
+            </button>
+          </form>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={annalesList.length > 0 && selectedAnnaleIds.length === annalesList.length}
+                  onChange={() =>
+                    toggleSelectAll(
+                      annalesList.map((a) => a.id),
+                      selectedAnnaleIds,
+                      setSelectedAnnaleIds
+                    )
+                  }
+                />
+                Annales enregistrées ({annalesList.length})
+              </label>
+              {selectedAnnaleIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => deleteAnnales(selectedAnnaleIds)}
+                  className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Supprimer ({selectedAnnaleIds.length})
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-slate-800">
+              {annalesList.map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <label className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedAnnaleIds.includes(row.id)}
+                      onChange={() =>
+                        toggleSelection(row.id, selectedAnnaleIds, setSelectedAnnaleIds)
+                      }
+                    />
+                    <span className="truncate font-medium">
+                      {row.title || "Sans titre"} {row.year ? `(${row.year})` : ""}
+                    </span>
+                    <span className="shrink-0 text-xs text-slate-400">{row.subject || ""}</span>
+                  </label>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEditAnnale(row)}
+                      className="rounded bg-slate-800 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-700"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteAnnales([row.id])}
+                      className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-
-          <button
-            type="button"
-            disabled={isGeneratingAnnale}
-            onClick={handleGenerateAnnale}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {isGeneratingAnnale ? "Génération de l'annale..." : "Générer l'annale avec l'IA"}
-          </button>
-
-          <textarea
-            rows={8}
-            placeholder="Énoncé du sujet"
-            value={annaleSubjectText}
-            onChange={(e) => setAnnaleSubjectText(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
-          />
-
-          <textarea
-            rows={8}
-            placeholder="Corrigé détaillé"
-            value={annaleCorrection}
-            onChange={(e) => setAnnaleCorrection(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
-          />
-
-          <button
-            type="submit"
-            disabled={isSavingAnnale}
-            className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-          >
-            {isSavingAnnale ? "Enregistrement..." : "Enregistrer l'annale"}
-          </button>
-        </form>
+        </div>
       )}
 
       {/* ONGLET 4 : FLASHCARDS IA */}
       {activeTab === "flashcards" && (
-        <form onSubmit={handleSaveFlashcards} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-            <input
-              type="text"
-              placeholder="Titre du cours pour les flashcards"
-              value={deckTitle}
-              onChange={(e) => setDeckTitle(e.target.value)}
-              className="sm:col-span-3 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+        <div className="space-y-6">
+          <form onSubmit={handleSaveFlashcards} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <input
+                type="text"
+                placeholder="Titre du cours pour les flashcards"
+                value={deckTitle}
+                onChange={(e) => setDeckTitle(e.target.value)}
+                className="sm:col-span-3 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+              <input
+                type="number"
+                min={3}
+                max={30}
+                value={cardsCount}
+                onChange={(e) => setCardsCount(Number(e.target.value) || 8)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={isGeneratingCards}
+              onClick={handleGenerateFlashcards}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {isGeneratingCards ? "Génération des cartes..." : "Générer les flashcards avec l'IA"}
+            </button>
+
+            <textarea
+              rows={12}
+              placeholder="Aperçu JSON des flashcards générées..."
+              value={flashcardsPreview}
+              onChange={(e) => setFlashcardsPreview(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white font-mono"
             />
-            <input
-              type="number"
-              min={3}
-              max={30}
-              value={cardsCount}
-              onChange={(e) => setCardsCount(Number(e.target.value) || 8)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
-            />
+
+            <button
+              type="submit"
+              disabled={isSavingCards}
+              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {isSavingCards
+                ? "Enregistrement..."
+                : editingDeckId
+                  ? "Mettre à jour les flashcards"
+                  : "Enregistrer les flashcards"}
+            </button>
+          </form>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={decksList.length > 0 && selectedDeckIds.length === decksList.length}
+                  onChange={() =>
+                    toggleSelectAll(
+                      decksList.map((d) => d.id),
+                      selectedDeckIds,
+                      setSelectedDeckIds
+                    )
+                  }
+                />
+                Decks de flashcards enregistrés ({decksList.length})
+              </label>
+              {selectedDeckIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => deleteDecks(selectedDeckIds)}
+                  className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Supprimer ({selectedDeckIds.length})
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-slate-800">
+              {decksList.map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <label className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedDeckIds.includes(row.id)}
+                      onChange={() =>
+                        toggleSelection(row.id, selectedDeckIds, setSelectedDeckIds)
+                      }
+                    />
+                    <span className="truncate font-medium">{row.title || "Sans titre"}</span>
+                    <span className="shrink-0 text-xs text-slate-400">{row.subject || ""}</span>
+                  </label>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEditDeck(row)}
+                      className="rounded bg-slate-800 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-700"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteDecks([row.id])}
+                      className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
-
-          <button
-            type="button"
-            disabled={isGeneratingCards}
-            onClick={handleGenerateFlashcards}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {isGeneratingCards ? "Génération des cartes..." : "Générer les flashcards avec l'IA"}
-          </button>
-
-          <textarea
-            rows={12}
-            placeholder="Aperçu JSON des flashcards générées..."
-            value={flashcardsPreview}
-            onChange={(e) => setFlashcardsPreview(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white font-mono"
-          />
-
-          <button
-            type="submit"
-            disabled={isSavingCards}
-            className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-          >
-            {isSavingCards ? "Enregistrement..." : "Enregistrer les flashcards"}
-          </button>
-        </form>
+        </div>
       )}
     </div>
   );
