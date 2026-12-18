@@ -22,6 +22,7 @@ import {
   X
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
+import { SUBJECTS_BY_SERIES } from './lib/seriesSubjects';
 import {
   LITERARY_SERIES,
   LV1_OPTIONS,
@@ -56,82 +57,15 @@ type SectionId =
 
 const SERIES_LIST: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
 
-const ALL_SUBJECTS_BY_SERIE: Record<Serie, string[]> = {
-  S1: [
-    'Mathématiques',
-    'Physique-Chimie',
-    'SVT',
-    'Philosophie',
-    'Français',
-    'Histoire-Géographie',
-    'Anglais'
-  ],
-  S2: [
-    'Mathématiques',
-    'Physique-Chimie',
-    'SVT',
-    'Philosophie',
-    'Français',
-    'Histoire-Géographie',
-    'Anglais'
-  ],
-  S3: [
-    'Mathématiques',
-    'Physique-Chimie',
-    'Sciences de l’Ingénieur',
-    'Philosophie',
-    'Français',
-    'Histoire-Géographie',
-    'Anglais'
-  ],
-  L1: [
-    'Philosophie',
-    'Français',
-    'Histoire-Géographie',
-    'Langues Vivantes',
-    'Mathématiques'
-  ],
-  L2: [
-    'Philosophie',
-    'Français',
-    'Histoire-Géographie',
-    'Langues Vivantes',
-    'Mathématiques'
-  ],
-  "L'1": [
-    'Philosophie',
-    'Français',
-    'Langues Vivantes',
-    'Histoire-Géographie',
-    'Mathématiques'
-  ],
-  G: [
-    'Économie',
-    'Gestion / Comptabilité',
-    'Mathématiques',
-    'Français',
-    'Philosophie',
-    'Anglais'
-  ],
-  T: [
-    'Mathématiques',
-    'Physique-Chimie',
-    'Technologie',
-    'Philosophie',
-    'Français',
-    'Anglais'
-  ]
-};
-
 const KEY_SUBJECTS_BY_SERIE: Record<Serie, string[]> = {
   S1: ['Mathématiques', 'Physique-Chimie', 'SVT'],
   S2: ['Mathématiques', 'Physique-Chimie', 'SVT'],
   S3: ['Mathématiques', 'Physique-Chimie', 'Sciences de l’Ingénieur'],
   L1: ['Philosophie', 'Français', 'Histoire-Géographie'],
   L2: ['Philosophie', 'Français', 'Histoire-Géographie'],
-  "L'1": ['Philosophie', 'Français', 'Langues Vivantes'],
-  G: ['Économie', 'Gestion / Comptabilité', 'Mathématiques'],
-  T: ['Mathématiques', 'Physique-Chimie', 'Technologie']
+  "L'1": ['Philosophie', 'Français', 'Anglais'],
+  G: ['Économie', 'Comptabilité', 'Gestion'],
+  T: ['Mathématiques', 'Physique-Chimie', 'Philosophie']
 };
 
 const REVISION_TABS: {
@@ -180,7 +114,6 @@ function belongsToSubject(courseSubject: string, targetSubject: string): boolean
 
 function AuthenticatedAppShell({
   profile,
-  profiles,
   courses,
   audios,
   annales,
@@ -192,7 +125,6 @@ function AuthenticatedAppShell({
   onSignOut
 }: {
   profile: UserProfile | null;
-  profiles: UserProfile[];
   courses: Course[];
   audios: AudioLesson[];
   annales: Annale[];
@@ -346,7 +278,7 @@ function AuthenticatedAppShell({
   );
 
   const allSubjectsForSerie = useMemo(() => {
-    const baseSubjects = ALL_SUBJECTS_BY_SERIE[selectedSerie] || [
+    const baseSubjects = SUBJECTS_BY_SERIES[selectedSerie] || [
       'Mathématiques',
       'Physique-Chimie',
       'SVT'
@@ -435,13 +367,6 @@ function AuthenticatedAppShell({
     desktopNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
   }
 
-  const backLabel =
-    section === 'courses' && openCourse
-      ? openSubject || 'Cours'
-      : section === 'courses' && openSubject
-        ? 'Matières'
-        : 'Retour';
-
   return (
     <AudioProvider profile={profile}>
       {section === 'audio' ? (
@@ -462,11 +387,13 @@ function AuthenticatedAppShell({
           <header
             className={`${
               isMobileChatView ? 'hidden sm:block' : 'block'
-            } sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800`}
+            } sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800`}
           >
-            <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="font-bold text-white text-base tracking-tight">MonBac</span>
+            <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold text-white text-base tracking-tight truncate">
+                  MonBac
+                </span>
                 {profile?.role === 'admin' ? (
                   <select
                     value={selectedSerie}
@@ -478,7 +405,7 @@ function AuthenticatedAppShell({
                       setActiveDeckId(null);
                     }}
                     aria-label="Choisir la série"
-                    className="bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2.5 py-1 text-xs font-semibold"
+                    className="shrink-0 bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2 py-1 text-xs font-semibold"
                   >
                     {SERIES_LIST.map((s) => (
                       <option key={s} value={s} className="bg-slate-900 text-white">
@@ -487,29 +414,29 @@ function AuthenticatedAppShell({
                     ))}
                   </select>
                 ) : (
-                  <span className="bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2.5 py-1 text-xs font-semibold">
+                  <span className="shrink-0 bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2 py-1 text-xs font-semibold">
                     Série {selectedSerie}
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <ThemeToggle />
                 {installPrompt && (
                   <button
                     type="button"
                     onClick={handleInstallClick}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Installer l’app</span>
+                    <span>Installer</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onSignOut}
                   title="Se déconnecter"
-                  className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300"
+                  className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 shrink-0"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -534,7 +461,7 @@ function AuthenticatedAppShell({
                       }}
                       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition ${
                         active
-                          ? 'bg-emerald-600 text-white shadow'
+                          ? 'bg-emerald-600 text-white'
                           : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
                       }`}
                     >
@@ -547,26 +474,28 @@ function AuthenticatedAppShell({
             </div>
           </header>
 
+          {section !== 'dashboard' && !isMobileChatView && (
+            <div className="sticky top-[53px] sm:top-[96px] z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/60">
+              <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleGoBack}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-white whitespace-nowrap transition"
+                >
+                  <ArrowLeft className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Retour</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <main
             className={`${
               isMobileChatView
                 ? 'max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6'
-                : 'max-w-6xl mx-auto px-4 py-4 sm:py-6 space-y-5'
+                : 'max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5'
             }`}
           >
-            {section !== 'dashboard' && !isMobileChatView && (
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={handleGoBack}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-white transition"
-                >
-                  <ArrowLeft className="w-4 h-4 text-emerald-400" />
-                  <span>Retour • {backLabel}</span>
-                </button>
-              </div>
-            )}
-
             {statusNote && !isMobileChatView && (
               <div className="bg-emerald-950/60 border border-emerald-700/60 text-emerald-200 rounded-xl px-4 py-2.5 text-sm">
                 {statusNote}
@@ -600,7 +529,7 @@ function AuthenticatedAppShell({
                       }}
                       className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition ${
                         active
-                          ? 'bg-emerald-600 border-emerald-500 text-white shadow-sm'
+                          ? 'bg-emerald-600 border-emerald-500 text-white'
                           : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
                       }`}
                     >
@@ -765,16 +694,7 @@ function AuthenticatedAppShell({
                       <ReactMarkdown>{openCourse.content}</ReactMarkdown>
                     </div>
 
-                    <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setOpenCourse(null)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
-                      >
-                        <ArrowLeft className="w-4 h-4" />
-                        <span>Retour à la liste des cours</span>
-                      </button>
-
+                    <div className="pt-4 border-t border-slate-800 flex justify-end">
                       <button
                         type="button"
                         onClick={() => navigateTo('tania')}
@@ -865,13 +785,13 @@ function AuthenticatedAppShell({
                     {serieCourses.length > 0 && (
                       <section className="space-y-2.5">
                         <h3 className="text-sm font-bold text-white">Récents</h3>
-                        <div className="flex gap-3 overflow-x-auto pb-2">
+                        <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory">
                           {serieCourses.slice(0, 6).map((c) => (
                             <button
                               key={c.id}
                               type="button"
                               onClick={() => setOpenCourse(c)}
-                              className="shrink-0 w-56 text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/60 rounded-2xl p-3.5 flex flex-col justify-between gap-2 transition"
+                              className="shrink-0 w-[82vw] max-w-[260px] snap-start text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/60 rounded-2xl p-3.5 flex flex-col justify-between gap-2 transition"
                             >
                               <div className="space-y-1">
                                 <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 text-[11px] font-semibold">
@@ -1001,7 +921,7 @@ function AuthenticatedAppShell({
                         }}
                         className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs text-slate-200"
                       >
-                        Retour aux quiz
+                        Liste des quiz
                       </button>
                     </div>
 
@@ -1108,7 +1028,7 @@ function AuthenticatedAppShell({
                         }}
                         className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs text-slate-200"
                       >
-                        Retour aux paquets
+                        Liste des paquets
                       </button>
                     </div>
 
@@ -1368,9 +1288,8 @@ function AuthenticatedAppShell({
                 audios={audios}
                 annales={annales}
                 quizzes={quizzes}
-                flashcardDecks={flashcards}
-                profiles={profiles}
-                onRefreshData={onRefreshData}
+                flashcards={flashcards}
+                onRefresh={onRefreshData}
               />
             )}
           </main>
@@ -1420,7 +1339,6 @@ function AuthenticatedAppShell({
 export function App() {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [courses, setCourses] = useState<Course[]>([]);
   const [audios, setAudios] = useState<AudioLesson[]>([]);
   const [annales, setAnnales] = useState<Annale[]>([]);
@@ -1453,11 +1371,11 @@ export function App() {
     setLoading(true);
     try {
       const [coursesRes, audiosRes, annalesRes, quizzesRes, decksRes] = await Promise.all([
-        supabase.from('courses').select('*').order('created_at', { ascending: false }),
-        supabase.from('audio_lessons').select('*').order('created_at', { ascending: false }),
+        supabase.from('courses').select('*').order('id', { ascending: false }),
+        supabase.from('audio_lessons').select('*').order('id', { ascending: false }),
         supabase.from('annales').select('*').order('year', { ascending: false }),
-        supabase.from('quizzes').select('*').order('created_at', { ascending: false }),
-        supabase.from('flashcard_decks').select('*').order('created_at', { ascending: false })
+        supabase.from('quizzes').select('*').order('id', { ascending: false }),
+        supabase.from('flashcard_decks').select('*').order('id', { ascending: false })
       ]);
 
       if (!coursesRes.error && coursesRes.data) setCourses(coursesRes.data as Course[]);
@@ -1477,18 +1395,9 @@ export function App() {
           const typedProfile = myProfile as UserProfile;
           setProfile(typedProfile);
           setSelectedSerie(typedProfile.serie || 'S1');
-
-          if (typedProfile.role === 'admin') {
-            const { data: allProfiles } = await supabase
-              .from('profiles')
-              .select('*')
-              .order('created_at', { ascending: false });
-            if (allProfiles) setProfiles(allProfiles as UserProfile[]);
-          }
         }
       } else {
         setProfile(null);
-        setProfiles([]);
       }
     } finally {
       setLoading(false);
@@ -1568,34 +1477,34 @@ export function App() {
 
   if (!loading && !sessionUserId) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between">
-        <header className="sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/80">
-          <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-                <GraduationCap className="w-5 h-5" />
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between overflow-x-hidden">
+        <header className="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800/80">
+          <div className="max-w-5xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 shrink-0 rounded-xl bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                <GraduationCap className="w-4 h-4" />
               </div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-white text-base tracking-tight">MonBac</span>
-                <span className="px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-700/50 text-xs font-medium">
-                  Sénégal
-                </span>
-              </div>
+              <span className="font-bold text-white text-sm sm:text-base tracking-tight truncate">
+                MonBac
+              </span>
+              <span className="hidden sm:inline-flex shrink-0 px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-700/50 text-xs font-medium">
+                Sénégal
+              </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <ThemeToggle />
               <button
                 type="button"
                 onClick={() => openAuthModal('login')}
-                className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium transition"
+                className="shrink-0 whitespace-nowrap px-2.5 py-1.5 sm:px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium transition"
               >
-                Se connecter
+                Connexion
               </button>
               <button
                 type="button"
                 onClick={() => openAuthModal('signup')}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
+                className="shrink-0 whitespace-nowrap px-2.5 py-1.5 sm:px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
               >
                 Commencer
               </button>
@@ -1642,7 +1551,7 @@ export function App() {
                     }}
                     className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
                       active
-                        ? 'bg-emerald-600 border-emerald-500 text-white shadow-lg shadow-emerald-950/60'
+                        ? 'bg-emerald-600 border-emerald-500 text-white'
                         : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
                     }`}
                   >
@@ -1732,13 +1641,13 @@ export function App() {
         </footer>
 
         {showAuthCard && (
-          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-2xl relative">
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+            <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto my-auto bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5 relative box-border">
               <button
                 type="button"
                 onClick={() => setShowAuthCard(false)}
                 aria-label="Fermer"
-                className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1923,7 +1832,6 @@ export function App() {
   return (
     <AuthenticatedAppShell
       profile={profile}
-      profiles={profiles}
       courses={courses}
       audios={audios}
       annales={annales}
