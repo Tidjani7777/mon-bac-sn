@@ -3,6 +3,7 @@ import { extractCourseFromPdf } from "../lib/ai";
 import { supabase } from "../lib/supabase";
 
 const SERIES_LIST = ["S1", "S2", "S3", "L1", "L2", "L'1", "G", "T"];
+
 const SUBJECTS_LIST = [
   "Mathématiques",
   "Physique-Chimie",
@@ -10,6 +11,15 @@ const SUBJECTS_LIST = [
   "Philosophie",
   "Français",
   "Histoire-Géographie",
+  "Anglais",
+  "Espagnol",
+  "Portugais",
+  "Arabe",
+  "Économie",
+  "Comptabilité",
+  "Gestion",
+  "Éducation civique / ECM",
+  "Informatique",
 ];
 
 interface AdminDashboardProps {
@@ -23,7 +33,7 @@ interface AdminDashboardProps {
 }
 
 export function AdminDashboard(props: AdminDashboardProps) {
-  const [selectedSeries, setSelectedSeries] = useState("S1");
+  const [selectedSeries, setSelectedSeries] = useState<string[]>(["S1"]);
   const [selectedSubject, setSelectedSubject] = useState("Mathématiques");
   const [title, setTitle] = useState("");
   const [chapter, setChapter] = useState("");
@@ -36,6 +46,19 @@ export function AdminDashboard(props: AdminDashboardProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  function toggleSeries(serie: string) {
+    setSelectedSeries((prev) => {
+      if (prev.includes(serie)) {
+        return prev.length > 1 ? prev.filter((s) => s !== serie) : prev;
+      }
+      return [...prev, serie];
+    });
+  }
+
+  function selectAllSeries() {
+    setSelectedSeries([...SERIES_LIST]);
+  }
+
   async function handlePdfUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -47,7 +70,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     try {
       const extracted = await extractCourseFromPdf({
         file,
-        series: selectedSeries,
+        series: selectedSeries.join(", "),
         subject: selectedSubject,
       });
 
@@ -57,8 +80,12 @@ export function AdminDashboard(props: AdminDashboardProps) {
       setDetailedContent(extracted.contenu_detaille);
       setStatusMessage("PDF extrait avec succès. Vérifie puis enregistre.");
     } catch (err) {
+      const rawMsg =
+        err instanceof Error ? err.message : "Échec de l'extraction du PDF.";
       setPdfError(
-        err instanceof Error ? err.message : "Échec de l'extraction du PDF."
+        rawMsg.includes("Failed to send a request to the Edge Function")
+          ? "Failed to send a request to the Edge Function — vérifie CORS, le déploiement de admin-ai et le secret GEMINI_API_KEY sur Supabase."
+          : rawMsg
       );
     } finally {
       setIsExtractingPdf(false);
@@ -85,13 +112,15 @@ export function AdminDashboard(props: AdminDashboardProps) {
         resume_court: shortSummary.trim(),
         contenu: detailedContent.trim(),
         matiere: selectedSubject,
-        series: [selectedSeries],
+        series: selectedSeries,
         publiee: true,
       });
 
       if (error) throw error;
 
-      setStatusMessage("Cours enregistré dans Supabase.");
+      setStatusMessage(
+        `Cours enregistré pour les séries : ${selectedSeries.join(", ")}.`
+      );
       if (typeof props.onRefresh === "function") {
         props.onRefresh();
       }
@@ -105,7 +134,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-4 space-y-5">
+    <div className="mx-auto max-w-4xl p-4 space-y-5">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-bold">Ajouter un cours (Admin)</h1>
         <span className="text-xs text-slate-400">
@@ -114,38 +143,60 @@ export function AdminDashboard(props: AdminDashboardProps) {
       </div>
 
       <form onSubmit={handleSaveCourse} className="space-y-4">
-        <div className="flex flex-wrap gap-2">
-          {SERIES_LIST.map((serie) => (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium">
+              Séries concernées ({selectedSeries.length} sélectionnée(s))
+            </span>
             <button
               type="button"
-              key={serie}
-              onClick={() => setSelectedSeries(serie)}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                selectedSeries === serie
-                  ? "bg-emerald-600 text-white"
-                  : "bg-slate-800 text-slate-200"
-              }`}
+              onClick={selectAllSeries}
+              className="text-xs font-semibold text-emerald-400 hover:underline"
             >
-              {serie}
+              Toutes les séries
             </button>
-          ))}
-        </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {SERIES_LIST.map((serie) => {
+              const active = selectedSeries.includes(serie);
+              return (
+                <button
+                  type="button"
+                  key={serie}
+                  onClick={() => toggleSeries(serie)}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                    active
+                      ? "bg-emerald-600 text-white"
+                      : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                  }`}
+                >
+                  {serie}
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="flex flex-wrap gap-2">
-          {SUBJECTS_LIST.map((subj) => (
-            <button
-              type="button"
-              key={subj}
-              onClick={() => setSelectedSubject(subj)}
-              className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                selectedSubject === subj
-                  ? "bg-emerald-600 text-white"
-                  : "bg-slate-800 text-slate-200"
-              }`}
-            >
-              {subj}
-            </button>
-          ))}
+          <div className="pt-2 space-y-2">
+            <span className="block text-sm font-medium">
+              Matière concernée
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {SUBJECTS_LIST.map((subj) => (
+                <button
+                  type="button"
+                  key={subj}
+                  onClick={() => setSelectedSubject(subj)}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                    selectedSubject === subj
+                      ? "bg-emerald-600 text-white"
+                      : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                  }`}
+                >
+                  {subj}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2">
@@ -164,9 +215,9 @@ export function AdminDashboard(props: AdminDashboardProps) {
               Extraction du PDF en cours... cela peut prendre quelques secondes.
             </p>
           )}
-          {pdfError && <p className="text-xs text-red-500">{pdfError}</p>}
+          {pdfError && <p className="text-xs text-red-400">{pdfError}</p>}
           {statusMessage && (
-            <p className="text-xs text-emerald-500">{statusMessage}</p>
+            <p className="text-xs text-emerald-400">{statusMessage}</p>
           )}
         </div>
 
