@@ -23,8 +23,10 @@ export interface ExtractedCourseFromPdf {
   contenu_detaille: string;
 }
 
+const MAX_PDF_BYTES = 15 * 1024 * 1024;
+const MAX_INLINE_BASE64_BYTES = 4 * 1024 * 1024;
+
 async function extractTextFromPdfFile(file: File): Promise<string> {
-  // Extraction légère sans dépendance externe : fonctionne sur les PDF contenant du texte sélectionnable
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);
   const decoder = new TextDecoder('latin1');
@@ -120,19 +122,17 @@ export async function extractCourseFromPdf(params: {
     throw new Error('Sélectionne un fichier PDF.');
   }
 
-  if (params.file.size > 15 * 1024 * 1024) {
+  if (params.file.size > MAX_PDF_BYTES) {
     throw new Error('PDF > 15 Mo : découpe-le par chapitre.');
   }
 
-  const pdfText = await extractTextFromPdfFile(params.file);
-  const pdfBase64 =
-    params.file.size <= 8 * 1024 * 1024
-      ? await fileToBase64(params.file)
-      : undefined;
+  const useInlinePdf = params.file.size <= MAX_INLINE_BASE64_BYTES;
+  const pdfBase64 = useInlinePdf ? await fileToBase64(params.file) : undefined;
+  const pdfText = useInlinePdf ? '' : await extractTextFromPdfFile(params.file);
 
-  if (!pdfText.trim() && !pdfBase64) {
+  if (!pdfBase64 && !pdfText.trim()) {
     throw new Error(
-      'PDF trop lourd ou sans texte détecté. Découpe-le par chapitre.'
+      'PDF trop lourd (> 4 Mo) sans texte détecté. Découpe-le par chapitre.'
     );
   }
 
