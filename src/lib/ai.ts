@@ -50,6 +50,22 @@ async function extractTextFromPdfFile(file: File): Promise<string> {
   return chunks.join('\n').slice(0, 45000);
 }
 
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const base64 = String(reader.result || '').split(',')[1];
+      if (!base64) {
+        reject(new Error('Impossible de lire le fichier PDF.'));
+        return;
+      }
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error('Erreur de lecture du PDF.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function getRemainingTaniaQuota(): Promise<number | null> {
   try {
     const { data, error } = await supabase.functions.invoke('tania-api', {
@@ -109,10 +125,14 @@ export async function extractCourseFromPdf(params: {
   }
 
   const pdfText = await extractTextFromPdfFile(params.file);
+  const pdfBase64 =
+    params.file.size <= 8 * 1024 * 1024
+      ? await fileToBase64(params.file)
+      : undefined;
 
-  if (!pdfText.trim()) {
+  if (!pdfText.trim() && !pdfBase64) {
     throw new Error(
-      'Aucun texte détecté dans ce PDF (probablement un scan). Utilise un OCR ou colle le texte directement.'
+      'PDF trop lourd ou sans texte détecté. Découpe-le par chapitre.'
     );
   }
 
@@ -122,7 +142,8 @@ export async function extractCourseFromPdf(params: {
       fileName: params.file.name,
       series: params.series,
       subject: params.subject,
-      pdfText
+      pdfText,
+      pdfBase64
     }
   });
 
