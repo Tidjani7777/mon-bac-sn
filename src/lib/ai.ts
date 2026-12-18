@@ -9,6 +9,7 @@ export interface AskTaniaParams {
   messages: ChatMessage[];
   image?: string;
   matiere?: string;
+  serie?: string;
 }
 
 export interface AskTaniaResult {
@@ -25,6 +26,48 @@ export interface ExtractedCourseFromPdf {
 
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
 const MAX_INLINE_BASE64_BYTES = 4 * 1024 * 1024;
+
+async function getBearerHeaders(): Promise<Record<string, string>> {
+  const { data } = await supabase.auth.getSession();
+  let token = data.session?.access_token;
+
+  if (!token) {
+    const { data: refreshed } = await supabase.auth.refreshSession();
+    token = refreshed.session?.access_token;
+  }
+
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function extractInvokeErrorMessage(error: unknown, fallback: string): Promise<string> {
+  if (!error || typeof error !== 'object') return fallback;
+
+  const errObj = error as {
+    message?: string;
+    context?: Response;
+  };
+
+  if (errObj.context && typeof errObj.context.json === 'function') {
+    try {
+      const payload = await errObj.context.clone().json();
+      if (payload && typeof payload === 'object') {
+        const msg =
+          (payload as { error?: string; message?: string }).error ||
+          (payload as { error?: string; message?: string }).message;
+        if (msg) return String(msg);
+      }
+    } catch {
+      try {
+        const txt = await errObj.context.clone().text();
+        if (txt && txt.trim().length < 260) return txt.trim();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  return errObj.message || fallback;
+}
 
 async function extractTextFromPdfFile(file: File): Promise<string> {
   const buffer = await file.arrayBuffer();
@@ -70,7 +113,11 @@ function fileToBase64(file: File): Promise<string> {
 
 export async function getRemainingTaniaQuota(): Promise<number | null> {
   try {
+    const headers = await getBearerHeaders();
+    if (!headers.Authorization) return null;
+
     const { data, error } = await supabase.functions.invoke('tania-api', {
+      headers,
       body: { action: 'quota' }
     });
     if (error || !data) return null;
@@ -84,16 +131,31 @@ export async function getRemainingTaniaQuota(): Promise<number | null> {
 export async function askTaniaTutor(
   params: AskTaniaParams
 ): Promise<AskTaniaResult> {
+  const headers = await getBearerHeaders();
+  if (!headers.Authorization) {
+    throw new Error('Session expirée : reconnecte-toi pour parler à Tania.');
+  }
+
   const { data, error } = await supabase.functions.invoke('tania-api', {
+    headers,
     body: {
       messages: params.messages,
       image: params.image,
-      matiere: params.matiere
+      matiere: params.matiere,
+      serie: params.serie
     }
   });
 
   if (error) {
-    throw new Error(error.message || 'Erreur lors de la réponse de Tania.');
+    const detail = await extractInvokeErrorMessage(
+      error,
+      'Erreur lors de la réponse de Tania.'
+    );
+    throw new Error(detail);
+  }
+
+  if (data && typeof data === 'object' && 'error' in data && data.error) {
+    throw new Error(String(data.error));
   }
 
   const text =
@@ -136,7 +198,9 @@ export async function extractCourseFromPdf(params: {
     );
   }
 
+  const headers = await getBearerHeaders();
   const { data, error } = await supabase.functions.invoke('admin-ai', {
+    headers,
     body: {
       action: 'extract_pdf_course',
       fileName: params.file.name,
@@ -148,7 +212,11 @@ export async function extractCourseFromPdf(params: {
   });
 
   if (error) {
-    throw new Error(error.message || "Erreur lors de l'appel à admin-ai.");
+    const detail = await extractInvokeErrorMessage(
+      error,
+      "Erreur lors de l'appel à admin-ai."
+    );
+    throw new Error(detail);
   }
 
   return {
