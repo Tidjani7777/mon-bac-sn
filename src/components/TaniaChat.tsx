@@ -82,7 +82,6 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
     scrollToBottom('smooth');
   }, [messages, sending, scrollToBottom]);
 
-  // Synchronisation exacte avec le clavier mobile (Android Chrome & iOS Safari)
   useEffect(() => {
     const isMobile = () => window.innerWidth < 640;
     const prevBodyOverflow = document.body.style.overflow;
@@ -205,7 +204,8 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
       const res = await askTaniaTutor({
         messages: nextHistory,
         image: currentImage,
-        matiere: selectedSubject !== 'Général' ? selectedSubject : undefined
+        matiere: selectedSubject !== 'Général' ? selectedSubject : undefined,
+        serie: selectedSerie
       });
 
       if (typeof res.remaining === 'number') {
@@ -259,7 +259,6 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
       style={viewportStyle}
       className="fixed left-0 right-0 top-0 z-40 flex flex-col h-[100dvh] sm:static sm:z-auto sm:h-[calc(100vh-11rem)] bg-slate-950 sm:bg-slate-900 sm:border sm:border-slate-800 sm:rounded-2xl overflow-hidden"
     >
-      {/* En-tête fixe */}
       <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-900 border-b border-slate-800 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           {onBack && (
@@ -300,7 +299,6 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
         </button>
       </div>
 
-      {/* Sélecteur de matière */}
       <div className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-900/60 border-b border-slate-800/70 overflow-x-auto shrink-0">
         {SUBJECT_SUGGESTIONS.map((subj) => {
           const active = selectedSubject === subj;
@@ -321,7 +319,6 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
         })}
       </div>
 
-      {/* Zone de messages défilable */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-4 space-y-3.5">
         {messages.map((msg) => {
           const isUser = msg.role === 'user';
@@ -377,7 +374,6 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
         <div ref={bottomRef} className="h-1" />
       </div>
 
-      {/* Aperçu image avant envoi */}
       {imageBase64 && (
         <div className="px-3.5 py-2 bg-slate-900 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -402,7 +398,6 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
         </div>
       )}
 
-      {/* Barre de saisie fixe au-dessus du clavier */}
       <form
         onSubmit={handleSend}
         className="p-3 bg-slate-900 border-t border-slate-800 flex items-center gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
