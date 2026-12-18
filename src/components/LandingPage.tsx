@@ -65,42 +65,47 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-slate-900 text-emerald-400 flex items-center justify-center shadow-sm">
-              <GraduationCap className="w-6 h-6" />
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 overflow-x-hidden">
+      <header className="sticky top-0 z-30 w-full bg-white/95 dark:bg-slate-950/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-slate-900 text-emerald-400 flex items-center justify-center shadow-sm">
+              <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <span className="font-bold text-xl tracking-tight text-slate-900">MonBac</span>
-              <span className="ml-1.5 text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-bold text-base sm:text-xl tracking-tight text-slate-900 dark:text-white truncate">
+                MonBac
+              </span>
+              <span className="hidden md:inline-flex text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0">
                 Sénégal
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             {!isInstalled && (
               <button
+                type="button"
                 onClick={onInstallApp}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium border border-slate-300 text-slate-700 hover:bg-slate-100 transition"
+                className="hidden lg:inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
               >
                 <Download className="w-4 h-4 text-emerald-600" />
                 Télécharger l&apos;app
               </button>
             )}
             <button
+              type="button"
               onClick={() => onOpenAuth('login')}
-              className="px-4 py-2 rounded-lg text-sm font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 transition"
+              className="shrink-0 whitespace-nowrap px-2.5 py-2 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
             >
-              Se connecter
+              Connexion
             </button>
             <button
+              type="button"
               onClick={() => onOpenAuth('register')}
-              className="px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm transition"
+              className="shrink-0 whitespace-nowrap px-2.5 py-2 sm:px-4 rounded-lg text-xs sm:text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm transition"
             >
-              Créer un compte
+              Commencer
             </button>
           </div>
         </div>
@@ -126,6 +131,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
+                type="button"
                 onClick={() => onOpenAuth('register')}
                 className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-lg shadow-emerald-950/50 transition"
               >
@@ -134,6 +140,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </button>
               {!isInstalled && (
                 <button
+                  type="button"
                   onClick={onInstallApp}
                   className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-semibold transition"
                 >
