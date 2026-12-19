@@ -39,6 +39,7 @@ import {
 } from './types';
 import { TaniaChat } from './components/TaniaChat';
 import { AdminDashboard } from './components/AdminDashboard';
+import { LiteraryTrackOnboarding } from './components/LiteraryTrackOnboarding';
 import { ThemeToggle } from './components/ThemeToggle';
 import { AudioProvider } from './contexts/AudioContext';
 import { AudioHub } from './components/AudioHub';
@@ -47,6 +48,7 @@ import { MiniAudioPlayer } from './components/MiniAudioPlayer';
 type SectionId =
   | 'dashboard'
   | 'courses'
+  | 'literary_track'
   | 'audio'
   | 'annales'
   | 'quizzes'
@@ -82,6 +84,16 @@ const REVISION_TABS: {
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+function isLiterarySerie(serie?: string): boolean {
+  return (
+    serie === 'L1' ||
+    serie === 'L1A' ||
+    serie === 'L1B' ||
+    serie === "L'1" ||
+    serie === 'L2'
+  );
 }
 
 function matchesSerie(item: { serie?: string; series?: string[] }, selectedSerie: Serie): boolean {
@@ -158,6 +170,11 @@ function AuthenticatedAppShell({
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  const showLiteraryTrack = useMemo(
+    () => isLiterarySerie(profile?.serie || selectedSerie),
+    [profile?.serie, selectedSerie]
+  );
 
   const navigateTo = useCallback(
     (nextSection: SectionId, options?: { subject?: string | null; course?: Course | null }) => {
@@ -355,6 +372,15 @@ function AuthenticatedAppShell({
   }[] = [
     { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
     { id: 'courses', label: 'Cours', icon: BookOpen },
+    ...(showLiteraryTrack
+      ? [
+          {
+            id: 'literary_track' as SectionId,
+            label: 'Parcours Littéraire',
+            icon: GraduationCap
+          }
+        ]
+      : []),
     { id: 'audio', label: 'Mon Bac Audio', icon: Headphones },
     { id: 'annales', label: 'Annales', icon: FileCheck2 },
     { id: 'quizzes', label: 'Quiz', icon: BrainCircuit },
@@ -561,6 +587,27 @@ function AuthenticatedAppShell({
                   </p>
                 </div>
 
+                {showLiteraryTrack && (
+                  <div className="bg-slate-900 border border-emerald-700/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-semibold text-emerald-300">
+                        Série littéraire — Langues & matières officielles
+                      </p>
+                      <p className="text-xs sm:text-sm text-slate-300">
+                        Accède à ton espace matières (LV1/LV2, langues anciennes, options L2) verrouillé après inscription.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('literary_track')}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold shrink-0 transition"
+                    >
+                      <GraduationCap className="w-4 h-4" />
+                      <span>Ouvrir mon parcours</span>
+                    </button>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="bg-gradient-to-br from-emerald-950/70 via-slate-900 to-slate-900 border border-emerald-700/40 rounded-2xl p-4 flex flex-col justify-between gap-3">
                     <div className="space-y-1">
@@ -672,6 +719,16 @@ function AuthenticatedAppShell({
                   </div>
                 </section>
               </div>
+            )}
+
+            {section === 'literary_track' && (
+              <LiteraryTrackOnboarding
+                profile={profile as unknown as Record<string, unknown>}
+                onCompleted={() => {
+                  void onRefreshData();
+                  setStatusNote('Parcours littéraire validé et verrouillé.');
+                }}
+              />
             )}
 
             {section === 'courses' && (
@@ -1408,14 +1465,14 @@ export function App() {
     supabase.auth.getSession().then(({ data }) => {
       const uid = data.session?.user?.id ?? null;
       setSessionUserId(uid);
-      fetchAllData(uid);
+      void fetchAllData(uid);
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const uid = session?.user?.id ?? null;
       setSessionUserId(uid);
       if (uid) setShowAuthCard(false);
-      fetchAllData(uid);
+      void fetchAllData(uid);
     });
 
     return () => listener.subscription.unsubscribe();
