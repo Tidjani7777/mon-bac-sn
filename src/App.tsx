@@ -96,11 +96,11 @@ function isLiterarySerie(serie?: string): boolean {
   );
 }
 
-function matchesSerie(item: { serie?: string; series?: string[] }, selectedSerie: Serie): boolean {
+function matchesSerie(item: { serie?: string; series?: string[] }, targetSerie: Serie): boolean {
   if (Array.isArray(item.series) && item.series.length > 0) {
-    return item.series.includes(selectedSerie);
+    return item.series.includes(targetSerie);
   }
-  return item.serie === selectedSerie;
+  return item.serie === targetSerie;
 }
 
 function belongsToSubject(courseSubject: string, targetSubject: string): boolean {
@@ -122,6 +122,90 @@ function belongsToSubject(courseSubject: string, targetSubject: string): boolean
     return true;
   }
   return false;
+}
+
+function getAllowedSubjectsForProfile(
+  serie: Serie,
+  profile: UserProfile | null
+): string[] {
+  const base = SUBJECTS_BY_SERIES[serie] || ['Mathématiques', 'Physique-Chimie', 'SVT'];
+  if (!profile || profile.role === 'admin' || !isLiterarySerie(serie)) {
+    return base;
+  }
+
+  const p = profile as UserProfile & {
+    classical_option?: string | null;
+    l2_option?: string | null;
+    include_greek_in_l1a?: boolean | null;
+  };
+
+  const languagePool = [
+    'Anglais',
+    'Espagnol',
+    'Allemand',
+    'Arabe',
+    'Russe',
+    'Portugais',
+    'Italien',
+    'Latin',
+    'Grec'
+  ];
+
+  const chosenLanguages = new Set<string>();
+  if (p.lv1) chosenLanguages.add(p.lv1);
+  if (p.lv2) chosenLanguages.add(p.lv2);
+  if (p.classical_option) chosenLanguages.add(p.classical_option);
+  if (p.l2_option) chosenLanguages.add(p.l2_option);
+  if (p.include_greek_in_l1a) chosenLanguages.add('Grec');
+
+  if (chosenLanguages.size === 0) return base;
+
+  return base.filter((subj) => {
+    const isLangSubject = languagePool.some((lang) => belongsToSubject(subj, lang));
+    if (!isLangSubject) return true;
+    return Array.from(chosenLanguages).some((lang) => belongsToSubject(subj, lang));
+  });
+}
+
+function matchesStudentCurriculum(
+  item: { subject?: string; serie?: string; series?: string[] },
+  effectiveSerie: Serie,
+  allowedSubjects: string[],
+  isAdmin: boolean
+): boolean {
+  if (!matchesSerie(item, effectiveSerie)) return false;
+  if (isAdmin) return true;
+  const subj = (item.subject || '').trim();
+  if (!subj) return false;
+  return allowedSubjects.some((allowed) => belongsToSubject(subj, allowed));
+}
+
+function getAnnaleSubjectText(an: Annale): string {
+  const extra = an as Annale & {
+    content?: string;
+    enonce?: string;
+    subject_text?: string;
+  };
+  return (
+    an.subject_content ||
+    extra.content ||
+    extra.enonce ||
+    extra.subject_text ||
+    'Contenu du sujet non renseigné.'
+  );
+}
+
+function getAnnaleCorrectionText(an: Annale): string {
+  const extra = an as Annale & {
+    correction?: string;
+    corrige?: string;
+  };
+  return (
+    an.correction_content ||
+    extra.correction ||
+    extra.corrige ||
+    'Corrigé non renseigné.'
+  );
 }
 
 function AuthenticatedAppShell({
@@ -171,9 +255,17 @@ function AuthenticatedAppShell({
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
+  const isAdmin = profile?.role === 'admin';
+  const effectiveSerie: Serie = isAdmin ? selectedSerie : profile?.serie || selectedSerie;
+
+  const allowedSubjects = useMemo(
+    () => getAllowedSubjectsForProfile(effectiveSerie, profile),
+    [effectiveSerie, profile]
+  );
+
   const showLiteraryTrack = useMemo(
-    () => isLiterarySerie(profile?.serie || selectedSerie),
-    [profile?.serie, selectedSerie]
+    () => isLiterarySerie(profile?.serie || effectiveSerie),
+    [profile?.serie, effectiveSerie]
   );
 
   const navigateTo = useCallback(
@@ -290,25 +382,28 @@ function AuthenticatedAppShell({
   };
 
   const serieCourses = useMemo(
-    () => courses.filter((c) => matchesSerie(c as Course & { series?: string[] }, selectedSerie)),
-    [courses, selectedSerie]
+    () =>
+      courses.filter((c) =>
+        matchesStudentCurriculum(
+          c as Course & { series?: string[] },
+          effectiveSerie,
+          allowedSubjects,
+          isAdmin
+        )
+      ),
+    [courses, effectiveSerie, allowedSubjects, isAdmin]
   );
 
   const allSubjectsForSerie = useMemo(() => {
-    const baseSubjects = SUBJECTS_BY_SERIES[selectedSerie] || [
-      'Mathématiques',
-      'Physique-Chimie',
-      'SVT'
-    ];
     const extraSubjects = serieCourses
       .map((c) => c.subject?.trim())
       .filter(
         (subj): subj is string =>
-          Boolean(subj) && !baseSubjects.some((b) => belongsToSubject(subj, b))
+          Boolean(subj) && !allowedSubjects.some((b) => belongsToSubject(subj, b))
       );
 
-    return Array.from(new Set([...baseSubjects, ...extraSubjects]));
-  }, [selectedSerie, serieCourses]);
+    return Array.from(new Set([...allowedSubjects, ...extraSubjects]));
+  }, [allowedSubjects, serieCourses]);
 
   const coursesForOpenSubject = useMemo(() => {
     if (!openSubject) return [];
@@ -316,23 +411,47 @@ function AuthenticatedAppShell({
   }, [serieCourses, openSubject]);
 
   const filteredAudios = useMemo(
-    () => audios.filter((a) => a.serie === selectedSerie),
-    [audios, selectedSerie]
+    () => audios.filter((a) => a.serie === effectiveSerie),
+    [audios, effectiveSerie]
   );
+
   const filteredAnnales = useMemo(
-    () => annales.filter((an) => matchesSerie(an as Annale & { series?: string[] }, selectedSerie)),
-    [annales, selectedSerie]
+    () =>
+      annales.filter((an) =>
+        matchesStudentCurriculum(
+          an as Annale & { series?: string[] },
+          effectiveSerie,
+          allowedSubjects,
+          isAdmin
+        )
+      ),
+    [annales, effectiveSerie, allowedSubjects, isAdmin]
   );
+
   const filteredQuizzes = useMemo(
-    () => quizzes.filter((q) => matchesSerie(q as Quiz & { series?: string[] }, selectedSerie)),
-    [quizzes, selectedSerie]
+    () =>
+      quizzes.filter((q) =>
+        matchesStudentCurriculum(
+          q as Quiz & { series?: string[] },
+          effectiveSerie,
+          allowedSubjects,
+          isAdmin
+        )
+      ),
+    [quizzes, effectiveSerie, allowedSubjects, isAdmin]
   );
+
   const filteredFlashcards = useMemo(
     () =>
       flashcards.filter((f) =>
-        matchesSerie(f as FlashcardDeck & { series?: string[] }, selectedSerie)
+        matchesStudentCurriculum(
+          f as FlashcardDeck & { series?: string[] },
+          effectiveSerie,
+          allowedSubjects,
+          isAdmin
+        )
       ),
-    [flashcards, selectedSerie]
+    [flashcards, effectiveSerie, allowedSubjects, isAdmin]
   );
 
   const isRevisionSection =
@@ -341,14 +460,15 @@ function AuthenticatedAppShell({
     section === 'quizzes' ||
     section === 'flashcards';
   const isMobileChatView = section === 'tania';
-  const keySubjects = KEY_SUBJECTS_BY_SERIE[selectedSerie] || [
+  const showFixedBackBar = section !== 'dashboard' && !isMobileChatView;
+  const keySubjects = KEY_SUBJECTS_BY_SERIE[effectiveSerie] || [
     'Mathématiques',
     'Physique-Chimie',
     'SVT'
   ];
 
-  const activeQuiz = quizzes.find((q) => q.id === activeQuizId) || null;
-  const activeDeck = flashcards.find((d) => d.id === activeDeckId) || null;
+  const activeQuiz = filteredQuizzes.find((q) => q.id === activeQuizId) || null;
+  const activeDeck = filteredFlashcards.find((d) => d.id === activeDeckId) || null;
 
   const mobileNavItems: {
     id: SectionId;
@@ -361,7 +481,7 @@ function AuthenticatedAppShell({
     { id: 'account', label: 'Compte', icon: User }
   ];
 
-  if (profile?.role === 'admin') {
+  if (isAdmin) {
     mobileNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
   }
 
@@ -389,7 +509,7 @@ function AuthenticatedAppShell({
     { id: 'account', label: 'Compte', icon: User }
   ];
 
-  if (profile?.role === 'admin') {
+  if (isAdmin) {
     desktopNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
   }
 
@@ -399,7 +519,7 @@ function AuthenticatedAppShell({
         <>
           <AudioHub
             lessons={audios}
-            serie={selectedSerie}
+            serie={effectiveSerie}
             onBackToApp={handleGoBack}
           />
           <MiniAudioPlayer onOpenAudioHub={() => navigateTo('audio')} hasBottomNav={false} />
@@ -420,7 +540,7 @@ function AuthenticatedAppShell({
                 <span className="font-bold text-white text-base tracking-tight truncate">
                   MonBac
                 </span>
-                {profile?.role === 'admin' ? (
+                {isAdmin ? (
                   <select
                     value={selectedSerie}
                     onChange={(e) => {
@@ -441,7 +561,7 @@ function AuthenticatedAppShell({
                   </select>
                 ) : (
                   <span className="shrink-0 bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2 py-1 text-xs font-semibold">
-                    Série {selectedSerie}
+                    Série {effectiveSerie}
                   </span>
                 )}
               </div>
@@ -500,8 +620,8 @@ function AuthenticatedAppShell({
             </div>
           </header>
 
-          {section !== 'dashboard' && !isMobileChatView && (
-            <div className="sticky top-[53px] sm:top-[96px] z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/60">
+          {showFixedBackBar && (
+            <div className="fixed top-[53px] sm:top-[96px] inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-b border-slate-800/80 shadow-md">
               <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -516,7 +636,7 @@ function AuthenticatedAppShell({
           )}
 
           <main
-            className={`${
+            className={`${showFixedBackBar ? 'pt-12 sm:pt-14 ' : ''}${
               isMobileChatView
                 ? 'max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6'
                 : 'max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5'
@@ -583,7 +703,7 @@ function AuthenticatedAppShell({
                     Bonjour {profile?.first_name || 'Élève'} !
                   </h1>
                   <p className="text-xs sm:text-sm text-slate-400">
-                    Préparation Baccalauréat • Série {selectedSerie}
+                    Préparation Baccalauréat • Série {effectiveSerie}
                   </p>
                 </div>
 
@@ -656,7 +776,7 @@ function AuthenticatedAppShell({
                     onClick={() => navigateTo('courses', { subject: null, course: null })}
                     className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
                   >
-                    <p className="text-xs text-slate-400">Cours — Série {selectedSerie}</p>
+                    <p className="text-xs text-slate-400">Cours — Série {effectiveSerie}</p>
                     <p className="text-2xl font-bold text-white mt-1">{serieCourses.length}</p>
                   </button>
                   <button
@@ -664,7 +784,7 @@ function AuthenticatedAppShell({
                     onClick={() => navigateTo('annales')}
                     className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
                   >
-                    <p className="text-xs text-slate-400">Annales — Série {selectedSerie}</p>
+                    <p className="text-xs text-slate-400">Annales — Série {effectiveSerie}</p>
                     <p className="text-2xl font-bold text-white mt-1">{filteredAnnales.length}</p>
                   </button>
                   <button
@@ -672,7 +792,7 @@ function AuthenticatedAppShell({
                     onClick={() => navigateTo('quizzes')}
                     className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
                   >
-                    <p className="text-xs text-slate-400">Quiz — Série {selectedSerie}</p>
+                    <p className="text-xs text-slate-400">Quiz — Série {effectiveSerie}</p>
                     <p className="text-2xl font-bold text-white mt-1">{filteredQuizzes.length}</p>
                   </button>
                   <button
@@ -680,14 +800,14 @@ function AuthenticatedAppShell({
                     onClick={() => navigateTo('flashcards')}
                     className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
                   >
-                    <p className="text-xs text-slate-400">Flashcards — Série {selectedSerie}</p>
+                    <p className="text-xs text-slate-400">Flashcards — Série {effectiveSerie}</p>
                     <p className="text-2xl font-bold text-white mt-1">{filteredFlashcards.length}</p>
                   </button>
                 </div>
 
                 <section className="space-y-2.5">
                   <h2 className="text-sm font-semibold text-white">
-                    Matières clés — Série {selectedSerie}
+                    Matières clés — Série {effectiveSerie}
                   </h2>
                   <div className="space-y-2.5">
                     {keySubjects.map((subj) => {
@@ -767,7 +887,7 @@ function AuthenticatedAppShell({
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <p className="text-xs text-emerald-400 font-semibold">
-                          Série {selectedSerie} • Matière
+                          Série {effectiveSerie} • Matière
                         </p>
                         <h2 className="text-xl font-bold text-white">{openSubject}</h2>
                       </div>
@@ -784,7 +904,7 @@ function AuthenticatedAppShell({
                       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
                         <p className="text-sm text-slate-300">
                           Aucun cours publié pour <strong>{openSubject}</strong> en Série{' '}
-                          {selectedSerie} pour le moment.
+                          {effectiveSerie} pour le moment.
                         </p>
                         <button
                           type="button"
@@ -832,7 +952,7 @@ function AuthenticatedAppShell({
                   <div className="space-y-6">
                     <div>
                       <h2 className="text-xl font-bold text-white">
-                        Cours — Série {selectedSerie}
+                        Cours — Série {effectiveSerie}
                       </h2>
                       <p className="text-xs sm:text-sm text-slate-400">
                         Reprends un cours récent ou choisis une matière ci-dessous.
@@ -872,7 +992,7 @@ function AuthenticatedAppShell({
                     <section className="space-y-2.5">
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-bold text-white">
-                          Liste des matières — Série {selectedSerie}
+                          Liste des matières — Série {effectiveSerie}
                         </h3>
                         <span className="text-xs text-slate-400">
                           {allSubjectsForSerie.length} matières
@@ -919,11 +1039,11 @@ function AuthenticatedAppShell({
             {section === 'annales' && (
               <div className="space-y-3">
                 <h2 className="text-lg font-bold text-white">
-                  Annales & Corrigés — Série {selectedSerie}
+                  Annales & Corrigés — Série {effectiveSerie}
                 </h2>
                 {filteredAnnales.length === 0 ? (
                   <p className="text-sm text-slate-400">
-                    Aucune annale disponible pour cette série.
+                    Aucune annale disponible pour ta série et tes matières.
                   </p>
                 ) : (
                   <div className="space-y-4">
@@ -939,14 +1059,14 @@ function AuthenticatedAppShell({
                           <h3 className="font-semibold text-white text-base">{an.title}</h3>
                         </div>
                         <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-200 leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
-                          <ReactMarkdown>{an.subject_content}</ReactMarkdown>
+                          <ReactMarkdown>{getAnnaleSubjectText(an)}</ReactMarkdown>
                         </div>
                         <details className="bg-emerald-950/20 border border-emerald-800/40 rounded-xl p-3.5">
                           <summary className="cursor-pointer text-sm font-medium text-emerald-300">
                             Voir le corrigé détaillé
                           </summary>
                           <div className="mt-2 text-sm text-slate-200 leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
-                            <ReactMarkdown>{an.correction_content}</ReactMarkdown>
+                            <ReactMarkdown>{getAnnaleCorrectionText(an)}</ReactMarkdown>
                           </div>
                         </details>
                       </article>
@@ -958,9 +1078,11 @@ function AuthenticatedAppShell({
 
             {section === 'quizzes' && (
               <div className="space-y-4">
-                <h2 className="text-lg font-bold text-white">Quiz — Série {selectedSerie}</h2>
+                <h2 className="text-lg font-bold text-white">Quiz — Série {effectiveSerie}</h2>
                 {filteredQuizzes.length === 0 ? (
-                  <p className="text-sm text-slate-400">Aucun quiz disponible pour cette série.</p>
+                  <p className="text-sm text-slate-400">
+                    Aucun quiz disponible pour ta série et tes matières.
+                  </p>
                 ) : activeQuiz ? (
                   <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
                     <div className="flex items-center justify-between gap-2">
@@ -1062,10 +1184,10 @@ function AuthenticatedAppShell({
 
             {section === 'flashcards' && (
               <div className="space-y-4">
-                <h2 className="text-lg font-bold text-white">Flashcards — Série {selectedSerie}</h2>
+                <h2 className="text-lg font-bold text-white">Flashcards — Série {effectiveSerie}</h2>
                 {filteredFlashcards.length === 0 ? (
                   <p className="text-sm text-slate-400">
-                    Aucun paquet de flashcards pour cette série.
+                    Aucun paquet de flashcards pour ta série et tes matières.
                   </p>
                 ) : activeDeck ? (
                   <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 max-w-xl mx-auto">
@@ -1183,7 +1305,7 @@ function AuthenticatedAppShell({
             {section === 'tania' && (
               <TaniaChat
                 profile={profile}
-                selectedSerie={selectedSerie}
+                selectedSerie={effectiveSerie}
                 onBack={handleGoBack}
               />
             )}
@@ -1339,7 +1461,7 @@ function AuthenticatedAppShell({
               </div>
             )}
 
-            {section === 'admin' && profile?.role === 'admin' && (
+            {section === 'admin' && isAdmin && (
               <AdminDashboard
                 courses={courses}
                 audios={audios}
@@ -1427,19 +1549,42 @@ export function App() {
   const fetchAllData = useCallback(async (currentUserId?: string | null) => {
     setLoading(true);
     try {
-      const [coursesRes, audiosRes, annalesRes, quizzesRes, decksRes] = await Promise.all([
+      const [coursesRes, audiosRes, annalesRes, quizzesRes, decksRes, cardsRes] = await Promise.all([
         supabase.from('courses').select('*').order('id', { ascending: false }),
         supabase.from('audio_lessons').select('*').order('id', { ascending: false }),
         supabase.from('annales').select('*').order('year', { ascending: false }),
         supabase.from('quizzes').select('*').order('id', { ascending: false }),
-        supabase.from('flashcard_decks').select('*').order('id', { ascending: false })
+        supabase.from('flashcard_decks').select('*').order('id', { ascending: false }),
+        supabase.from('flashcards').select('*').order('id', { ascending: true })
       ]);
 
       if (!coursesRes.error && coursesRes.data) setCourses(coursesRes.data as Course[]);
       if (!audiosRes.error && audiosRes.data) setAudios(audiosRes.data as AudioLesson[]);
       if (!annalesRes.error && annalesRes.data) setAnnales(annalesRes.data as Annale[]);
       if (!quizzesRes.error && quizzesRes.data) setQuizzes(quizzesRes.data as Quiz[]);
-      if (!decksRes.error && decksRes.data) setFlashcards(decksRes.data as FlashcardDeck[]);
+
+      if (!decksRes.error && decksRes.data) {
+        const rawCards = !cardsRes.error && Array.isArray(cardsRes.data) ? cardsRes.data : [];
+        const mergedDecks = (decksRes.data as (FlashcardDeck & { cards?: unknown })[]).map((deck) => {
+          const embeddedCards = Array.isArray(deck.cards) ? deck.cards : [];
+          const linkedCards = (rawCards as Record<string, unknown>[])
+            .filter((row) => {
+              const fk = row.deck_id ?? row.flashcard_deck_id ?? row.deckId;
+              return fk !== undefined && String(fk) === String(deck.id);
+            })
+            .map((row) => ({
+              front: String(row.front ?? row.question ?? row.recto ?? ''),
+              back: String(row.back ?? row.answer ?? row.verso ?? '')
+            }))
+            .filter((c) => c.front || c.back);
+
+          return {
+            ...deck,
+            cards: linkedCards.length > 0 ? linkedCards : embeddedCards
+          } as FlashcardDeck;
+        });
+        setFlashcards(mergedDecks);
+      }
 
       if (currentUserId) {
         const { data: myProfile } = await supabase
