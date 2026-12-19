@@ -31,8 +31,7 @@ interface AdminDashboardProps {
   annales?: unknown[];
   quizzes?: unknown[];
   flashcards?: unknown[];
-  onRefresh?: () => void;
-  [key: string]: unknown;
+  onRefresh?: () => void | Promise<void>;
 }
 
 interface GeneratedQuizItem {
@@ -243,7 +242,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   }
 
   useEffect(() => {
-    loadAllContents();
+    void loadAllContents();
   }, []);
 
   function toggleSelection(id: string, current: string[], setter: (ids: string[]) => void) {
@@ -365,7 +364,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
         `Cours enregistré dans courses pour les séries : ${selectedSeries.join(", ")}.`
       );
       await loadAllContents();
-      props.onRefresh?.();
+      await props.onRefresh?.();
     } catch (err) {
       setPdfError(
         err instanceof Error ? err.message : "Erreur lors de l'enregistrement."
@@ -398,7 +397,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     if (editingCourseId && ids.includes(editingCourseId)) setEditingCourseId(null);
     setStatusMessage(`${ids.length} cours supprimé(s).`);
     await loadAllContents();
-    props.onRefresh?.();
+    await props.onRefresh?.();
   }
 
   // --- Handler Quiz IA ---
@@ -461,7 +460,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       setEditingQuizId(null);
       setStatusMessage("Quiz enregistré dans Supabase.");
       await loadAllContents();
-      props.onRefresh?.();
+      await props.onRefresh?.();
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : "Erreur sauvegarde quiz.");
     } finally {
@@ -493,7 +492,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     if (editingQuizId && ids.includes(editingQuizId)) setEditingQuizId(null);
     setStatusMessage(`${ids.length} quiz supprimé(s).`);
     await loadAllContents();
-    props.onRefresh?.();
+    await props.onRefresh?.();
   }
 
   // --- Handler Annales IA ---
@@ -560,7 +559,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       setEditingAnnaleId(null);
       setStatusMessage("Annale enregistrée dans Supabase.");
       await loadAllContents();
-      props.onRefresh?.();
+      await props.onRefresh?.();
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : "Erreur sauvegarde annale.");
     } finally {
@@ -590,7 +589,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     if (editingAnnaleId && ids.includes(editingAnnaleId)) setEditingAnnaleId(null);
     setStatusMessage(`${ids.length} annale(s) supprimée(s).`);
     await loadAllContents();
-    props.onRefresh?.();
+    await props.onRefresh?.();
   }
 
   // --- Handler Flashcards IA ---
@@ -685,7 +684,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       setEditingDeckId(null);
       setStatusMessage("Deck de flashcards enregistré dans Supabase.");
       await loadAllContents();
-      props.onRefresh?.();
+      await props.onRefresh?.();
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : "Erreur sauvegarde flashcards.");
     } finally {
@@ -721,7 +720,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     if (editingDeckId && ids.includes(editingDeckId)) setEditingDeckId(null);
     setStatusMessage(`${ids.length} deck(s) supprimé(s).`);
     await loadAllContents();
-    props.onRefresh?.();
+    await props.onRefresh?.();
   }
 
   // --- Handlers Audio / Podcast (Supabase Storage + audio_lessons) ---
@@ -827,7 +826,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       resetAudioForm();
       setStatusMessage("Audio / podcast enregistré dans Mon Bac Audio.");
       await loadAllContents();
-      props.onRefresh?.();
+      await props.onRefresh?.();
     } catch (err) {
       setPdfError(
         err instanceof Error ? err.message : "Erreur lors de l'enregistrement audio."
@@ -873,7 +872,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     if (editingAudioId && ids.includes(editingAudioId)) resetAudioForm();
     setStatusMessage(`${ids.length} audio(s) supprimé(s).`);
     await loadAllContents();
-    props.onRefresh?.();
+    await props.onRefresh?.();
   }
 
   return (
@@ -1086,7 +1085,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={loadAllContents}
+                  onClick={() => void loadAllContents()}
                   className="rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
                 >
                   {isLoadingLists ? "Chargement..." : "Actualiser"}
@@ -1094,7 +1093,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                 {selectedCourseIds.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => deleteCourses(selectedCourseIds)}
+                    onClick={() => void deleteCourses(selectedCourseIds)}
                     className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                   >
                     Supprimer ({selectedCourseIds.length})
@@ -1128,7 +1127,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteCourses([row.id])}
+                      onClick={() => void deleteCourses([row.id])}
                       className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
                     >
                       Supprimer
@@ -1166,7 +1165,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             <button
               type="button"
               disabled={isGeneratingQuiz}
-              onClick={handleGenerateQuiz}
+              onClick={() => void handleGenerateQuiz()}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {isGeneratingQuiz ? "Génération du quiz..." : "Générer le quiz avec l'IA"}
@@ -1212,7 +1211,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               {selectedQuizIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => deleteQuizzes(selectedQuizIds)}
+                  onClick={() => void deleteQuizzes(selectedQuizIds)}
                   className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   Supprimer ({selectedQuizIds.length})
@@ -1243,7 +1242,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteQuizzes([row.id])}
+                      onClick={() => void deleteQuizzes([row.id])}
                       className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
                     >
                       Supprimer
@@ -1281,7 +1280,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             <button
               type="button"
               disabled={isGeneratingAnnale}
-              onClick={handleGenerateAnnale}
+              onClick={() => void handleGenerateAnnale()}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {isGeneratingAnnale ? "Génération de l'annale..." : "Générer l'annale avec l'IA"}
@@ -1335,7 +1334,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               {selectedAnnaleIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => deleteAnnales(selectedAnnaleIds)}
+                  onClick={() => void deleteAnnales(selectedAnnaleIds)}
                   className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   Supprimer ({selectedAnnaleIds.length})
@@ -1368,7 +1367,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteAnnales([row.id])}
+                      onClick={() => void deleteAnnales([row.id])}
                       className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
                     >
                       Supprimer
@@ -1406,7 +1405,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             <button
               type="button"
               disabled={isGeneratingCards}
-              onClick={handleGenerateFlashcards}
+              onClick={() => void handleGenerateFlashcards()}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {isGeneratingCards ? "Génération des cartes..." : "Générer les flashcards avec l'IA"}
@@ -1452,7 +1451,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               {selectedDeckIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => deleteDecks(selectedDeckIds)}
+                  onClick={() => void deleteDecks(selectedDeckIds)}
                   className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   Supprimer ({selectedDeckIds.length})
@@ -1476,14 +1475,14 @@ export function AdminDashboard(props: AdminDashboardProps) {
                   <div className="flex shrink-0 gap-2">
                     <button
                       type="button"
-                      onClick={() => startEditDeck(row)}
+                      onClick={() => void startEditDeck(row)}
                       className="rounded bg-slate-800 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-700"
                     >
                       Modifier
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteDecks([row.id])}
+                      onClick={() => void deleteDecks([row.id])}
                       className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
                     >
                       Supprimer
@@ -1519,7 +1518,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                 type="file"
                 accept="audio/*,.mp3,.wav,.m4a,.ogg"
                 disabled={isSavingAudio}
-                onChange={handleAudioFileChange}
+                onChange={(e) => void handleAudioFileChange(e)}
                 className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-2 file:text-white hover:file:bg-emerald-700"
               />
 
@@ -1614,7 +1613,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               {selectedAudioIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => deleteAudios(selectedAudioIds)}
+                  onClick={() => void deleteAudios(selectedAudioIds)}
                   className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   Supprimer ({selectedAudioIds.length})
@@ -1655,7 +1654,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteAudios([row.id])}
+                      onClick={() => void deleteAudios([row.id])}
                       className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
                     >
                       Supprimer
