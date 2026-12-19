@@ -341,7 +341,6 @@ function AuthenticatedAppShell({
     section === 'quizzes' ||
     section === 'flashcards';
   const isMobileChatView = section === 'tania';
-  const showFixedBackBar = section !== 'dashboard' && !isMobileChatView;
   const keySubjects = KEY_SUBJECTS_BY_SERIE[selectedSerie] || [
     'Mathématiques',
     'Physique-Chimie',
@@ -501,8 +500,8 @@ function AuthenticatedAppShell({
             </div>
           </header>
 
-          {showFixedBackBar && (
-            <div className="fixed top-[53px] sm:top-[96px] inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-b border-slate-800/80 shadow-md">
+          {section !== 'dashboard' && !isMobileChatView && (
+            <div className="sticky top-[53px] sm:top-[96px] z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/60">
               <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -517,7 +516,7 @@ function AuthenticatedAppShell({
           )}
 
           <main
-            className={`${showFixedBackBar ? 'pt-12 sm:pt-14 ' : ''}${
+            className={`${
               isMobileChatView
                 ? 'max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6'
                 : 'max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5'
