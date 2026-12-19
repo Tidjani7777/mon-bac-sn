@@ -22,7 +22,8 @@ const SUBJECTS_LIST = [
   "Informatique",
 ];
 
-type AdminTab = "courses" | "quiz" | "annales" | "flashcards";
+type AdminTab = "courses" | "quiz" | "annales" | "flashcards" | "audio";
+type AudioKind = "music" | "podcast";
 
 interface AdminDashboardProps {
   courses?: unknown[];
@@ -82,6 +83,17 @@ interface DeckRow {
   series?: string[];
 }
 
+interface AudioRow {
+  id: string;
+  title?: string;
+  kind?: AudioKind;
+  category?: string;
+  audio_url?: string;
+  subject?: string;
+  series?: string[];
+  duration_sec?: number | null;
+}
+
 function stripCodeFences(raw: string): string {
   return raw
     .replace(/^```json\s*/i, "")
@@ -100,6 +112,24 @@ function tryParseObject(raw: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+function readAudioDuration(file: File): Promise<number> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const el = new Audio();
+    el.preload = "metadata";
+    el.onloadedmetadata = () => {
+      const dur = Number.isFinite(el.duration) ? Math.round(el.duration) : 0;
+      URL.revokeObjectURL(url);
+      resolve(dur);
+    };
+    el.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(0);
+    };
+    el.src = url;
+  });
 }
 
 export function AdminDashboard(props: AdminDashboardProps) {
@@ -145,38 +175,49 @@ export function AdminDashboard(props: AdminDashboardProps) {
   const [isGeneratingCards, setIsGeneratingCards] = useState(false);
   const [isSavingCards, setIsSavingCards] = useState(false);
 
+  // --- Bloc Audio : Musique & Podcast ---
+  const [audioKind, setAudioKind] = useState<AudioKind>("podcast");
+  const [audioTitle, setAudioTitle] = useState("");
+  const [audioFile, setAudioFile] = useState<File null |>(null);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const [isUploadingAudio, setIsUploadingAudio] = useState(false);
+
   // --- Listes + sélection multiple ---
   const [coursesList, setCoursesList] = useState<CourseRow[]>([]);
   const [quizzesList, setQuizzesList] = useState<QuizRow[]>([]);
   const [annalesList, setAnnalesList] = useState<AnnaleRow[]>([]);
   const [decksList, setDecksList] = useState<DeckRow[]>([]);
+  const [audiosList, setAudiosList] = useState<AudioRow[]>([]);
 
   const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>([]);
   const [selectedQuizIds, setSelectedQuizIds] = useState<string[]>([]);
   const [selectedAnnaleIds, setSelectedAnnaleIds] = useState<string[]>([]);
   const [selectedDeckIds, setSelectedDeckIds] = useState<string[]>([]);
+  const [selectedAudioIds, setSelectedAudioIds] = useState<string[]>([]);
   const [isLoadingLists, setIsLoadingLists] = useState(false);
 
   async function loadAllContents() {
     setIsLoadingLists(true);
     try {
-      const [cRes, qRes, aRes, dRes] = await Promise.all([
+      const [cRes, qRes, aRes, dRes, auRes] = await Promise.all([
         supabase.from("courses").select("*").order("id", { ascending: false }),
         supabase.from("quizzes").select("*").order("id", { ascending: false }),
         supabase.from("annales").select("*").order("id", { ascending: false }),
         supabase.from("flashcard_decks").select("*").order("id", { ascending: false }),
+        supabase.from("audios").select("*").order("id", { ascending: false }),
       ]);
       if (!cRes.error && Array.isArray(cRes.data)) setCoursesList(cRes.data as CourseRow[]);
       if (!qRes.error && Array.isArray(qRes.data)) setQuizzesList(qRes.data as QuizRow[]);
       if (!aRes.error && Array.isArray(aRes.data)) setAnnalesList(aRes.data as AnnaleRow[]);
       if (!dRes.error && Array.isArray(dRes.data)) setDecksList(dRes.data as DeckRow[]);
+      if (!auRes.error && Array.isArray(auRes.data)) setAudiosList(auRes.data as AudioRow[]);
     } finally {
       setIsLoadingLists(false);
     }
   }
 
   useEffect(() => {
-    loadAllContents();
+    void loadAllContents();
   }, []);
 
   function toggleSelection(id: string, current: string[], setter: (ids: string[]) => void) {
@@ -654,12 +695,102 @@ export function AdminDashboard(props: AdminDashboardProps) {
     props.onRefresh?.();
   }
 
+  // --- Handler Audio (Music / Podcast) ---
+  async function handleAudioFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] || null;
+    setAudioFile(file);
+    if (file) {
+      const dur = await readAudioDuration(file);
+      setAudioDuration(dur);
+    } else {
+      setAudioDuration(0);
+    }
+  }
+
+  async function handleSaveAudio(e: React.FormEvent) {
+    e.preventDefault();
+    setPdfError(null);
+    setStatusMessage(null);
+
+    if (!audioTitle.trim() || !audioFile) {
+      setPdfError("Ajoute un titre et sélectionne un fichier audio.");
+      return;
+    }
+
+    setIsUploadingAudio(true);
+    try {
+      const rawExt = audioFile.name.split(".").pop()?.toLowerCase() || "mp3";
+      const safeExt = rawExt.replace(/[^a-z0-9]/g, "") || "mp3";
+      const storagePath = `${audioKind}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from("audios")
+        .upload(storagePath, audioFile, {
+          contentType: audioFile.type || "audio/mpeg",
+          upsert: false,
+        });
+      if (uploadError) throw uploadError;
+
+      const { data: pubData } = supabase.storage.from("audios").getPublicUrl(storagePath);
+      const audioUrl = pubData.publicUrl;
+
+      const fullPayload: Record<string, unknown> = {
+        title: audioTitle.trim(),
+        kind: audioKind,
+        category: audioKind,
+        audio_url: audioUrl,
+        subject: selectedSubject,
+        series: selectedSeries,
+        duration_sec: audioDuration || null,
+      };
+
+      const { error: insertError } = await supabase.from("audios").insert(fullPayload);
+      if (insertError) {
+        const fallbackPayload: Record<string, unknown> = {
+          title: audioTitle.trim(),
+          kind: audioKind,
+          audio_url: audioUrl,
+          subject: selectedSubject,
+          series: selectedSeries,
+        };
+        const retry = await supabase.from("audios").insert(fallbackPayload);
+        if (retry.error) throw retry.error;
+      }
+
+      setAudioTitle("");
+      setAudioFile(null);
+      setAudioDuration(0);
+      setStatusMessage(
+        `${audioKind === "podcast" ? "Podcast" : "Musique"} ajouté(e) à Mon Bac Audio.`
+      );
+      await loadAllContents();
+      props.onRefresh?.();
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Erreur lors de l'ajout audio.");
+    } finally {
+      setIsUploadingAudio(false);
+    }
+  }
+
+  async function deleteAudios(ids: string[]) {
+    if (ids.length === 0) return;
+    const { error } = await supabase.from("audios").delete().in("id", ids);
+    if (error) {
+      setPdfError(error.message);
+      return;
+    }
+    setSelectedAudioIds((prev) => prev.filter((id) => !ids.includes(id)));
+    setStatusMessage(`${ids.length} audio(s) supprimé(s).`);
+    await loadAllContents();
+    props.onRefresh?.();
+  }
+
   return (
     <div className="mx-auto max-w-4xl p-4 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold">Administration MonBac (IA)</h1>
         <span className="text-xs text-slate-400">
-          {coursesList.length} cours · {quizzesList.length} quiz · {annalesList.length} annales · {decksList.length} flashcards
+          {coursesList.length} cours · {quizzesList.length} quiz · {annalesList.length} annales · {decksList.length} flashcards · {audiosList.length} audios
         </span>
       </div>
 
@@ -671,6 +802,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             ["quiz", "Quiz (IA)"],
             ["annales", "Annales (IA)"],
             ["flashcards", "Flashcards (IA)"],
+            ["audio", "Audio (Musique / Podcast)"],
           ] as [AdminTab, string][]
         ).map(([tab, label]) => (
           <button
@@ -750,7 +882,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       {pdfError && <p className="text-xs text-red-400">{pdfError}</p>}
       {statusMessage && <p className="text-xs text-emerald-400">{statusMessage}</p>}
 
-      {/* ONGLET 1 : COURS (inchangé) */}
+      {/* ONGLET 1 : COURS */}
       {activeTab === "courses" && (
         <div className="space-y-6">
           <form onSubmit={handleSaveCourse} className="space-y-4">
@@ -844,7 +976,6 @@ export function AdminDashboard(props: AdminDashboardProps) {
             </div>
           </form>
 
-          {/* Liste Cours enregistrés + sélection multiple */}
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="flex items-center gap-2 text-sm font-semibold">
@@ -864,7 +995,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={loadAllContents}
+                  onClick={() => void loadAllContents()}
                   className="rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
                 >
                   {isLoadingLists ? "Chargement..." : "Actualiser"}
@@ -872,7 +1003,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                 {selectedCourseIds.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => deleteCourses(selectedCourseIds)}
+                    onClick={() => void deleteCourses(selectedCourseIds)}
                     className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                   >
                     Supprimer ({selectedCourseIds.length})
@@ -906,7 +1037,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteCourses([row.id])}
+                      onClick={() => void deleteCourses([row.id])}
                       className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
                     >
                       Supprimer
@@ -944,7 +1075,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             <button
               type="button"
               disabled={isGeneratingQuiz}
-              onClick={handleGenerateQuiz}
+              onClick={() => void handleGenerateQuiz()}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {isGeneratingQuiz ? "Génération du quiz..." : "Générer le quiz avec l'IA"}
@@ -990,7 +1121,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               {selectedQuizIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => deleteQuizzes(selectedQuizIds)}
+                  onClick={() => void deleteQuizzes(selectedQuizIds)}
                   className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   Supprimer ({selectedQuizIds.length})
@@ -1021,7 +1152,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteQuizzes([row.id])}
+                      onClick={() => void deleteQuizzes([row.id])}
                       className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
                     >
                       Supprimer
@@ -1059,7 +1190,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             <button
               type="button"
               disabled={isGeneratingAnnale}
-              onClick={handleGenerateAnnale}
+              onClick={() => void handleGenerateAnnale()}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {isGeneratingAnnale ? "Génération de l'annale..." : "Générer l'annale avec l'IA"}
@@ -1113,7 +1244,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               {selectedAnnaleIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => deleteAnnales(selectedAnnaleIds)}
+                  onClick={() => void deleteAnnales(selectedAnnaleIds)}
                   className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   Supprimer ({selectedAnnaleIds.length})
@@ -1146,7 +1277,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteAnnales([row.id])}
+                      onClick={() => void deleteAnnales([row.id])}
                       className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
                     >
                       Supprimer
@@ -1184,7 +1315,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             <button
               type="button"
               disabled={isGeneratingCards}
-              onClick={handleGenerateFlashcards}
+              onClick={() => void handleGenerateFlashcards()}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {isGeneratingCards ? "Génération des cartes..." : "Générer les flashcards avec l'IA"}
@@ -1230,7 +1361,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               {selectedDeckIds.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => deleteDecks(selectedDeckIds)}
+                  onClick={() => void deleteDecks(selectedDeckIds)}
                   className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   Supprimer ({selectedDeckIds.length})
@@ -1254,14 +1385,14 @@ export function AdminDashboard(props: AdminDashboardProps) {
                   <div className="flex shrink-0 gap-2">
                     <button
                       type="button"
-                      onClick={() => startEditDeck(row)}
+                      onClick={() => void startEditDeck(row)}
                       className="rounded bg-slate-800 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-700"
                     >
                       Modifier
                     </button>
                     <button
                       type="button"
-                      onClick={() => deleteDecks([row.id])}
+                      onClick={() => void deleteDecks([row.id])}
                       className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
                     >
                       Supprimer
@@ -1269,6 +1400,135 @@ export function AdminDashboard(props: AdminDashboardProps) {
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ONGLET 5 : AUDIO (MUSIQUE / PODCAST) */}
+      {activeTab === "audio" && (
+        <div className="space-y-6">
+          <form onSubmit={handleSaveAudio} className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["podcast", "Podcast"],
+                  ["music", "Musique"],
+                ] as [AudioKind, string][]
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => setAudioKind(kind)}
+                  className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                    audioKind === kind
+                      ? "bg-emerald-600 text-white"
+                      : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="text"
+              placeholder={
+                audioKind === "podcast"
+                  ? "Titre du podcast (ex: Résumé audio Philosophie — La conscience)"
+                  : "Titre de la musique (ex: Ambiance révision Lofi)"
+              }
+              value={audioTitle}
+              onChange={(e) => setAudioTitle(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+            />
+
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2">
+              <label className="block text-sm font-medium">
+                Fichier audio ({audioKind === "podcast" ? "Podcast" : "Musique"})
+              </label>
+              <input
+                type="file"
+                accept="audio/*"
+                disabled={isUploadingAudio}
+                onChange={(e) => void handleAudioFileChange(e)}
+                className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-2 file:text-white hover:file:bg-emerald-700"
+              />
+              {audioFile && (
+                <p className="text-xs text-slate-300">
+                  {audioFile.name} {audioDuration > 0 ? `· ${audioDuration}s` : ""}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isUploadingAudio}
+              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {isUploadingAudio
+                ? "Envoi en cours..."
+                : `Publier dans ${audioKind === "podcast" ? "Podcast" : "Musique"}`}
+            </button>
+          </form>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={audiosList.length > 0 && selectedAudioIds.length === audiosList.length}
+                  onChange={() =>
+                    toggleSelectAll(
+                      audiosList.map((a) => a.id),
+                      selectedAudioIds,
+                      setSelectedAudioIds
+                    )
+                  }
+                />
+                Audios enregistrés ({audiosList.length})
+              </label>
+              {selectedAudioIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void deleteAudios(selectedAudioIds)}
+                  className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Supprimer ({selectedAudioIds.length})
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-slate-800">
+              {audiosList.map((row) => {
+                const kindLabel = (row.kind || row.category) === "music" ? "Musique" : "Podcast";
+                return (
+                  <div key={row.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                    <label className="flex items-center gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={selectedAudioIds.includes(row.id)}
+                        onChange={() =>
+                          toggleSelection(row.id, selectedAudioIds, setSelectedAudioIds)
+                        }
+                      />
+                      <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-emerald-300 shrink-0">
+                        {kindLabel}
+                      </span>
+                      <span className="truncate font-medium">{row.title || "Sans titre"}</span>
+                      <span className="shrink-0 text-xs text-slate-400">
+                        {row.subject || ""} {Array.isArray(row.series) ? `· ${row.series.join(", ")}` : ""}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void deleteAudios([row.id])}
+                      className="shrink-0 rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
