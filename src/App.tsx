@@ -140,6 +140,38 @@ function belongsToSubject(courseSubject: string, targetSubject: string): boolean
   return false;
 }
 
+function compareCourseOrder(a: Course, b: Course): number {
+  const recA = a as Course & {
+    order_index?: number | null;
+    position?: number | null;
+    order?: number | null;
+    ordre?: number | null;
+    created_at?: string | null;
+  };
+  const recB = b as Course & {
+    order_index?: number | null;
+    position?: number | null;
+    order?: number | null;
+    ordre?: number | null;
+    created_at?: string | null;
+  };
+
+  const numA = recA.order_index ?? recA.position ?? recA.order ?? recA.ordre;
+  const numB = recB.order_index ?? recB.position ?? recB.order ?? recB.ordre;
+
+  if (typeof numA === 'number' && typeof numB === 'number' && numA !== numB) {
+    return numA - numB;
+  }
+  if (typeof numA === 'number' && typeof numB !== 'number') return -1;
+  if (typeof numA !== 'number' && typeof numB === 'number') return 1;
+
+  if (recA.created_at && recB.created_at && recA.created_at !== recB.created_at) {
+    return recA.created_at.localeCompare(recB.created_at);
+  }
+
+  return String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
+}
+
 function getSubjectIcon(subject: string): {
   Icon: React.ComponentType<{ className?: string }>;
   className: string;
@@ -453,14 +485,17 @@ function AuthenticatedAppShell({
 
   const serieCourses = useMemo(
     () =>
-      courses.filter((c) =>
-        matchesStudentCurriculum(
-          c as Course & { series?: string[] },
-          effectiveSerie,
-          allowedSubjects,
-          isAdmin
+      courses
+        .filter((c) =>
+          matchesStudentCurriculum(
+            c as Course & { series?: string[] },
+            effectiveSerie,
+            allowedSubjects,
+            isAdmin
+          )
         )
-      ),
+        .slice()
+        .sort(compareCourseOrder),
     [courses, effectiveSerie, allowedSubjects, isAdmin]
   );
 
@@ -477,7 +512,10 @@ function AuthenticatedAppShell({
 
   const coursesForOpenSubject = useMemo(() => {
     if (!openSubject) return [];
-    return serieCourses.filter((c) => belongsToSubject(c.subject, openSubject));
+    return serieCourses
+      .filter((c) => belongsToSubject(c.subject, openSubject))
+      .slice()
+      .sort(compareCourseOrder);
   }, [serieCourses, openSubject]);
 
   const filteredAudios = useMemo(
