@@ -57,15 +57,6 @@ type SectionId =
   | 'account'
   | 'admin';
 
-type L2SecondChoice = 'lv2' | 'economy';
-
-interface ProfileWithEconomy extends UserProfile {
-  classical_option?: string | null;
-  l2_option?: string | null;
-  include_greek_in_l1a?: boolean | null;
-  economy_track?: string | null;
-}
-
 const SERIES_LIST: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
 
 const KEY_SUBJECTS_BY_SERIE: Record<Serie, string[]> = {
@@ -112,16 +103,10 @@ function matchesSerie(item: { serie?: string; series?: string[] }, targetSerie: 
   return item.serie === targetSerie;
 }
 
-function isEconomySubject(name: string): boolean {
-  const s = name.toLowerCase().trim();
-  return s.includes('écon') || s.includes('econ');
-}
-
 function belongsToSubject(courseSubject: string, targetSubject: string): boolean {
   const a = courseSubject.toLowerCase().trim();
   const b = targetSubject.toLowerCase().trim();
   if (a === b || a.includes(b) || b.includes(a)) return true;
-  if (isEconomySubject(a) && isEconomySubject(b)) return true;
   if (b.includes('svt') && (a.includes('sciences de la vie') || a.includes('svt'))) return true;
   if (b.includes('philo') && a.includes('philosophie')) return true;
   if (
@@ -148,14 +133,11 @@ function getAllowedSubjectsForProfile(
     return base;
   }
 
-  const p = profile as ProfileWithEconomy;
-
-  // En L2, si l'élève prend Économie générale : on garde toutes les matières de sa série
-  // (et on s'assure qu'Économie générale est présente)
-  if (serie === 'L2' && p.economy_track === 'Économie générale') {
-    const hasEconomy = base.some((s) => isEconomySubject(s));
-    return hasEconomy ? base : [...base, 'Économie générale'];
-  }
+  const p = profile as UserProfile & {
+    classical_option?: string | null;
+    l2_option?: string | null;
+    include_greek_in_l1a?: boolean | null;
+  };
 
   const languagePool = [
     'Anglais',
@@ -269,11 +251,6 @@ function AuthenticatedAppShell({
   const [editSerie, setEditSerie] = useState<Serie>(profile?.serie || 'S1');
   const [editLv1, setEditLv1] = useState<LV1>((profile?.lv1 as LV1) || 'Anglais');
   const [editLv2, setEditLv2] = useState<LV2>((profile?.lv2 as LV2) || 'Espagnol');
-  const [editL2Choice, setEditL2Choice] = useState<L2SecondChoice>(
-    (profile as ProfileWithEconomy | null)?.economy_track === 'Économie générale'
-      ? 'economy'
-      : 'lv2'
-  );
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -349,14 +326,12 @@ function AuthenticatedAppShell({
 
   useEffect(() => {
     if (profile) {
-      const ext = profile as ProfileWithEconomy;
       setEditFirstName(profile.first_name || '');
       setEditLastName(profile.last_name || '');
       setEditPhone(profile.phone || '');
       setEditSerie(profile.serie || 'S1');
       setEditLv1((profile.lv1 as LV1) || 'Anglais');
       setEditLv2((profile.lv2 as LV2) || 'Espagnol');
-      setEditL2Choice(ext.economy_track === 'Économie générale' ? 'economy' : 'lv2');
     }
   }, [profile]);
 
@@ -383,7 +358,6 @@ function AuthenticatedAppShell({
     setStatusNote(null);
     try {
       const isLiterary = LITERARY_SERIES.includes(editSerie);
-      const isL2Economy = editSerie === 'L2' && editL2Choice === 'economy';
       const { error } = await supabase
         .from('profiles')
         .update({
@@ -392,8 +366,7 @@ function AuthenticatedAppShell({
           phone: editPhone.trim() || null,
           serie: editSerie,
           lv1: isLiterary ? editLv1 : null,
-          lv2: isLiterary && !isL2Economy ? editLv2 : null,
-          economy_track: isL2Economy ? 'Économie générale' : null,
+          lv2: isLiterary ? editLv2 : null,
           updated_at: new Date().toISOString()
         })
         .eq('id', profile.id);
@@ -544,7 +517,11 @@ function AuthenticatedAppShell({
     <AudioProvider profile={profile}>
       {section === 'audio' ? (
         <>
-          <AudioHub lessons={audios} serie={effectiveSerie} onBackToApp={handleGoBack} />
+          <AudioHub
+            lessons={audios}
+            serie={effectiveSerie}
+            onBackToApp={handleGoBack}
+          />
           <MiniAudioPlayer onOpenAudioHub={() => navigateTo('audio')} hasBottomNav={false} />
         </>
       ) : (
@@ -1326,7 +1303,11 @@ function AuthenticatedAppShell({
             )}
 
             {section === 'tania' && (
-              <TaniaChat profile={profile} selectedSerie={effectiveSerie} onBack={handleGoBack} />
+              <TaniaChat
+                profile={profile}
+                selectedSerie={effectiveSerie}
+                onBack={handleGoBack}
+              />
             )}
 
             {section === 'account' && profile && (
@@ -1341,12 +1322,9 @@ function AuthenticatedAppShell({
                       </p>
                       <p className="text-sm text-emerald-300 font-medium">
                         Série {profile.serie}
-                        {profile.serie === 'L2' &&
-                        (profile as ProfileWithEconomy).economy_track === 'Économie générale'
-                          ? ` • LV1 : ${profile.lv1 || '—'} / Économie générale`
-                          : LITERARY_SERIES.includes(profile.serie) && (profile.lv1 || profile.lv2)
-                            ? ` • LV1 : ${profile.lv1 || '—'} / LV2 : ${profile.lv2 || '—'}`
-                            : ''}
+                        {LITERARY_SERIES.includes(profile.serie) && (profile.lv1 || profile.lv2)
+                          ? ` • LV1 : ${profile.lv1 || '—'} / LV2 : ${profile.lv2 || '—'}`
+                          : ''}
                       </p>
                       <p className="text-sm text-slate-300">
                         {profile.phone ? profile.phone : 'Non renseigné'}
@@ -1430,69 +1408,35 @@ function AuthenticatedAppShell({
                       </div>
                     </div>
                     {LITERARY_SERIES.includes(editSerie) && (
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-xs text-slate-400 mb-1">LV1</label>
-                            <select
-                              value={editLv1}
-                              onChange={(e) => setEditLv1(e.target.value as LV1)}
-                              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                            >
-                              {LV1_OPTIONS.map((lang) => (
-                                <option key={lang} value={lang}>
-                                  {lang}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          {editSerie === 'L2' ? (
-                            <div>
-                              <label className="block text-xs text-slate-400 mb-1">
-                                2e choix L2
-                              </label>
-                              <select
-                                value={editL2Choice}
-                                onChange={(e) => setEditL2Choice(e.target.value as L2SecondChoice)}
-                                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                              >
-                                <option value="lv2">LV2 (Langue)</option>
-                                <option value="economy">Économie générale</option>
-                              </select>
-                            </div>
-                          ) : (
-                            <div>
-                              <label className="block text-xs text-slate-400 mb-1">LV2</label>
-                              <select
-                                value={editLv2}
-                                onChange={(e) => setEditLv2(e.target.value as LV2)}
-                                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                              >
-                                {LV2_OPTIONS.map((lang) => (
-                                  <option key={lang} value={lang}>
-                                    {lang}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          )}
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">LV1</label>
+                          <select
+                            value={editLv1}
+                            onChange={(e) => setEditLv1(e.target.value as LV1)}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                          >
+                            {LV1_OPTIONS.map((lang) => (
+                              <option key={lang} value={lang}>
+                                {lang}
+                              </option>
+                            ))}
+                          </select>
                         </div>
-                        {editSerie === 'L2' && editL2Choice === 'lv2' && (
-                          <div>
-                            <label className="block text-xs text-slate-400 mb-1">LV2</label>
-                            <select
-                              value={editLv2}
-                              onChange={(e) => setEditLv2(e.target.value as LV2)}
-                              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                            >
-                              {LV2_OPTIONS.map((lang) => (
-                                <option key={lang} value={lang}>
-                                  {lang}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">LV2</label>
+                          <select
+                            value={editLv2}
+                            onChange={(e) => setEditLv2(e.target.value as LV2)}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                          >
+                            {LV2_OPTIONS.map((lang) => (
+                              <option key={lang} value={lang}>
+                                {lang}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
                     )}
                     <div className="flex gap-2 pt-2">
@@ -1573,7 +1517,7 @@ function AuthenticatedAppShell({
 
 export function App() {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<ProfileWithEconomy | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [audios, setAudios] = useState<AudioLesson[]>([]);
   const [annales, setAnnales] = useState<Annale[]>([]);
@@ -1593,7 +1537,6 @@ export function App() {
   const [signupSerie, setSignupSerie] = useState<Serie>('S1');
   const [signupLv1, setSignupLv1] = useState<LV1>('Anglais');
   const [signupLv2, setSignupLv2] = useState<LV2>('Espagnol');
-  const [signupL2Choice, setSignupL2Choice] = useState<L2SecondChoice>('lv2');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -1651,7 +1594,7 @@ export function App() {
           .single();
 
         if (myProfile) {
-          const typedProfile = myProfile as ProfileWithEconomy;
+          const typedProfile = myProfile as UserProfile;
           setProfile(typedProfile);
           setSelectedSerie(typedProfile.serie || 'S1');
         }
@@ -1693,10 +1636,6 @@ export function App() {
         if (error) throw error;
       } else {
         const isLiterary = LITERARY_SERIES.includes(signupSerie);
-        const isL2Economy = signupSerie === 'L2' && signupL2Choice === 'economy';
-        const lv2Value = isLiterary && !isL2Economy ? signupLv2 : null;
-        const economyTrackValue = isL2Economy ? 'Économie générale' : null;
-
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -1707,8 +1646,7 @@ export function App() {
               phone: phone.trim() || null,
               serie: signupSerie,
               lv1: isLiterary ? signupLv1 : null,
-              lv2: lv2Value,
-              economy_track: economyTrackValue
+              lv2: isLiterary ? signupLv2 : null
             }
           }
         });
@@ -1722,8 +1660,7 @@ export function App() {
             phone: phone.trim() || null,
             serie: signupSerie,
             lv1: isLiterary ? signupLv1 : null,
-            lv2: lv2Value,
-            economy_track: economyTrackValue,
+            lv2: isLiterary ? signupLv2 : null,
             role: 'student'
           });
         }
@@ -1813,7 +1750,6 @@ export function App() {
                     onClick={() => {
                       setSelectedSerie(s);
                       setSignupSerie(s);
-                      openAuthModal('login');
                     }}
                     className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
                       active
@@ -2014,71 +1950,35 @@ export function App() {
                     </div>
 
                     {LITERARY_SERIES.includes(signupSerie) && (
-                      <div className="space-y-2">
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className="block text-xs text-slate-400 mb-1">LV1</label>
-                            <select
-                              value={signupLv1}
-                              onChange={(e) => setSignupLv1(e.target.value as LV1)}
-                              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                            >
-                              {LV1_OPTIONS.map((lang) => (
-                                <option key={lang} value={lang}>
-                                  {lang}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          {signupSerie === 'L2' ? (
-                            <div>
-                              <label className="block text-xs text-slate-400 mb-1">
-                                2e choix L2
-                              </label>
-                              <select
-                                value={signupL2Choice}
-                                onChange={(e) =>
-                                  setSignupL2Choice(e.target.value as L2SecondChoice)
-                                }
-                                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                              >
-                                <option value="lv2">LV2 (Langue)</option>
-                                <option value="economy">Économie générale</option>
-                              </select>
-                            </div>
-                          ) : (
-                            <div>
-                              <label className="block text-xs text-slate-400 mb-1">LV2</label>
-                              <select
-                                value={signupLv2}
-                                onChange={(e) => setSignupLv2(e.target.value as LV2)}
-                                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                              >
-                                {LV2_OPTIONS.map((lang) => (
-                                  <option key={lang} value={lang}>
-                                    {lang}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          )}
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">LV1</label>
+                          <select
+                            value={signupLv1}
+                            onChange={(e) => setSignupLv1(e.target.value as LV1)}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                          >
+                            {LV1_OPTIONS.map((lang) => (
+                              <option key={lang} value={lang}>
+                                {lang}
+                              </option>
+                            ))}
+                          </select>
                         </div>
-                        {signupSerie === 'L2' && signupL2Choice === 'lv2' && (
-                          <div>
-                            <label className="block text-xs text-slate-400 mb-1">LV2</label>
-                            <select
-                              value={signupLv2}
-                              onChange={(e) => setSignupLv2(e.target.value as LV2)}
-                              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                            >
-                              {LV2_OPTIONS.map((lang) => (
-                                <option key={lang} value={lang}>
-                                  {lang}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
+                        <div>
+                          <label className="block text-xs text-slate-400 mb-1">LV2</label>
+                          <select
+                            value={signupLv2}
+                            onChange={(e) => setSignupLv2(e.target.value as LV2)}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
+                          >
+                            {LV2_OPTIONS.map((lang) => (
+                              <option key={lang} value={lang}>
+                                {lang}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
                     )}
                   </>
