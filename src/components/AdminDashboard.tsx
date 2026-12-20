@@ -190,7 +190,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   // --- Bloc Audio : Musique & Podcast ---
   const [audioKind, setAudioKind] = useState<AudioKind>("podcast");
   const [audioTitle, setAudioTitle] = useState("");
-  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [audioFile, setAudioFile] = useState<File null |>(null);
   const [audioDuration, setAudioDuration] = useState(0);
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
 
@@ -212,7 +212,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
     setIsLoadingLists(true);
     try {
       const [cRes, qRes, aRes, dRes, auRes] = await Promise.all([
-        supabase.from("courses").select("*").order("id", { ascending: false }),
+        supabase.from("courses").select("*").order("created_at", { ascending: false }),
         supabase.from("quizzes").select("*").order("id", { ascending: false }),
         supabase.from("annales").select("*").order("id", { ascending: false }),
         supabase.from("flashcard_decks").select("*").order("id", { ascending: false }),
@@ -265,6 +265,9 @@ export function AdminDashboard(props: AdminDashboardProps) {
         : null) ||
       (root.data && typeof root.data === "object"
         ? (root.data as Record<string, unknown>)
+        : null) ||
+      (root.result && typeof root.result === "object"
+        ? (root.result as Record<string, unknown>)
         : null);
     return nested ? { ...nested, ...root } : root;
   }
@@ -285,37 +288,87 @@ export function AdminDashboard(props: AdminDashboardProps) {
         subject: selectedSubject,
       });
 
-      const ext = extracted as {
-        title?: string;
-        titre?: string;
-        chapter?: string;
-        chapitre?: string;
-        summary?: string;
-        resume_court?: string;
-        content?: string;
-        contenu_detaille?: string;
-        subject_content?: string;
-        raw?: Record<string, unknown>;
-      };
+      const root = (extracted && typeof extracted === "object"
+        ? extracted
+        : {}) as Record<string, unknown>;
 
-      const raw = ext.raw && typeof ext.raw === "object" ? ext.raw : {};
+      const nested =
+        (root.course && typeof root.course === "object"
+          ? (root.course as Record<string, unknown>)
+          : null) ||
+        (root.data && typeof root.data === "object"
+          ? (root.data as Record<string, unknown>)
+          : null) ||
+        (root.result && typeof root.result === "object"
+          ? (root.result as Record<string, unknown>)
+          : null) ||
+        {};
+
+      const raw =
+        root.raw && typeof root.raw === "object"
+          ? (root.raw as Record<string, unknown>)
+          : nested.raw && typeof nested.raw === "object"
+            ? (nested.raw as Record<string, unknown>)
+            : {};
+
       const cleanFileName = file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim();
 
-      setTitle(pickNonEmptyString(ext.title, ext.titre, raw.title, raw.titre, cleanFileName));
-      setChapter(pickNonEmptyString(ext.chapter, ext.chapitre, raw.chapter, raw.chapitre));
-      setShortSummary(
-        pickNonEmptyString(ext.summary, ext.resume_court, raw.summary, raw.resume_court)
+      const nextTitle = pickNonEmptyString(
+        root.title,
+        root.titre,
+        nested.title,
+        nested.titre,
+        raw.title,
+        raw.titre,
+        cleanFileName
       );
-      setDetailedContent(
-        pickNonEmptyString(
-          ext.content,
-          ext.contenu_detaille,
-          ext.subject_content,
-          raw.content,
-          raw.contenu_detaille,
-          raw.subject_content
-        )
+      const nextChapter = pickNonEmptyString(
+        root.chapter,
+        root.chapitre,
+        nested.chapter,
+        nested.chapitre,
+        raw.chapter,
+        raw.chapitre
       );
+      const nextSummary = pickNonEmptyString(
+        root.summary,
+        root.resume_court,
+        root.resume,
+        nested.summary,
+        nested.resume_court,
+        nested.resume,
+        raw.summary,
+        raw.resume_court,
+        raw.resume
+      );
+      const nextContent = pickNonEmptyString(
+        root.content,
+        root.contenu_detaille,
+        root.contenu,
+        root.subject_content,
+        nested.content,
+        nested.contenu_detaille,
+        nested.contenu,
+        nested.subject_content,
+        raw.content,
+        raw.contenu_detaille,
+        raw.contenu,
+        raw.subject_content
+      );
+
+      setTitle(nextTitle);
+      setChapter(nextChapter);
+      setShortSummary(nextSummary);
+      setDetailedContent(nextContent);
+
+      if (!nextContent) {
+        console.warn("Réponse PDF sans contenu exploitable :", extracted);
+        setPdfError(
+          "Extraction reçue mais le contenu détaillé est vide. Vérifie la console (F12)."
+        );
+        return;
+      }
+
       setStatusMessage("PDF extrait avec succès. Vérifie puis enregistre.");
     } catch (err) {
       const rawMsg =
@@ -345,13 +398,15 @@ export function AdminDashboard(props: AdminDashboardProps) {
     try {
       const payload: Record<string, unknown> = {
         title: title.trim(),
-        chapter: chapter.trim(),
-        summary: shortSummary.trim(),
+        chapter: chapter.trim() || null,
+        summary: shortSummary.trim() || null,
         content: detailedContent.trim(),
         subject: selectedSubject,
         series: selectedSeries,
+        serie: selectedSeries[0] || null,
         order_num: Number(orderNum) || 1,
         published: true,
+        is_published: true,
       };
 
       const query = editingCourseId
@@ -362,12 +417,12 @@ export function AdminDashboard(props: AdminDashboardProps) {
 
       if (error) {
         const msg = error.message || "";
-        const missingColMatch = msg.match(/column "([^"]+)"/i);
-        if (missingColMatch) {
+        const isMissingCol = /column "[^"]+" of relation "courses" does not exist/i.test(msg);
+        if (isMissingCol) {
           const fallbackPayload: Record<string, unknown> = {
             title: title.trim(),
-            chapter: chapter.trim(),
-            summary: shortSummary.trim(),
+            chapter: chapter.trim() || null,
+            summary: shortSummary.trim() || null,
             content: detailedContent.trim(),
             subject: selectedSubject,
             series: selectedSeries,
@@ -699,7 +754,6 @@ export function AdminDashboard(props: AdminDashboardProps) {
           })
           .eq("id", deckId);
         if (updErr) throw updErr;
-        await supabase.from("flashcards").delete().eq("deck_id", deckId);
       } else {
         const { data: deck, error: deckError } = await supabase
           .from("flashcard_decks")
@@ -724,8 +778,19 @@ export function AdminDashboard(props: AdminDashboardProps) {
             order_num: idx + 1,
           }));
         if (rows.length > 0) {
-          const { error: cardsError } = await supabase.from("flashcards").insert(rows);
+          const { data: insertedCards, error: cardsError } = await supabase
+            .from("flashcards")
+            .insert(rows)
+            .select("id");
           if (cardsError) throw cardsError;
+          if (editingDeckId && Array.isArray(insertedCards) && insertedCards.length > 0) {
+            const keepIds = insertedCards.map((r) => r.id);
+            await supabase
+              .from("flashcards")
+              .delete()
+              .eq("deck_id", deckId)
+              .not("id", "in", `(${keepIds.join(",")})`);
+          }
         }
       }
 
@@ -817,6 +882,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
         audio_url: audioUrl,
         subject: selectedSubject,
         series: selectedSeries,
+        serie: selectedSeries[0] || null,
         duration_sec: audioDuration || null,
       };
 
@@ -866,7 +932,8 @@ export function AdminDashboard(props: AdminDashboardProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold">Administration MonBac (IA)</h1>
         <span className="text-xs text-slate-400">
-          {coursesList.length} cours · {quizzesList.length} quiz · {annalesList.length} annales · {decksList.length} flashcards · {audiosList.length} audios
+          {coursesList.length} cours · {quizzesList.length} quiz · {annalesList.length} annales ·{" "}
+          {decksList.length} flashcards · {audiosList.length} audios
         </span>
       </div>
 
@@ -1100,7 +1167,8 @@ export function AdminDashboard(props: AdminDashboardProps) {
                     />
                     <span className="truncate font-medium">{row.title || "Sans titre"}</span>
                     <span className="shrink-0 text-xs text-slate-400">
-                      {row.subject || ""} {Array.isArray(row.series) ? `· ${row.series.join(", ")}` : ""}
+                      {row.subject || ""}{" "}
+                      {Array.isArray(row.series) ? `· ${row.series.join(", ")}` : ""}
                     </span>
                   </label>
                   <div className="flex shrink-0 gap-2">
@@ -1484,7 +1552,10 @@ export function AdminDashboard(props: AdminDashboardProps) {
       {/* ONGLET 5 : AUDIO (MUSIQUE / PODCAST) */}
       {activeTab === "audio" && (
         <div className="space-y-6">
-          <form onSubmit={handleSaveAudio} className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+          <form
+            onSubmit={handleSaveAudio}
+            className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4"
+          >
             <div className="flex flex-wrap gap-2">
               {(
                 [
@@ -1592,7 +1663,8 @@ export function AdminDashboard(props: AdminDashboardProps) {
                       </span>
                       <span className="truncate font-medium">{row.title || "Sans titre"}</span>
                       <span className="shrink-0 text-xs text-slate-400">
-                        {row.subject || ""} {Array.isArray(row.series) ? `· ${row.series.join(", ")}` : ""}
+                        {row.subject || ""}{" "}
+                        {Array.isArray(row.series) ? `· ${row.series.join(", ")}` : ""}
                       </span>
                     </label>
                     <button
