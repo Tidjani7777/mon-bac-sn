@@ -38,8 +38,7 @@ interface AdminDashboardProps {
 interface GeneratedQuizItem {
   question: string;
   options: string[];
-  correctIndex?: number;
-  answer?: string;
+  answer: string;
   explanation?: string;
 }
 
@@ -75,8 +74,6 @@ interface AnnaleRow {
   series?: string[];
   content?: string;
   correction?: string;
-  subject_content?: string;
-  correction_content?: string;
 }
 
 interface DeckRow {
@@ -117,15 +114,6 @@ function tryParseObject(raw: string): Record<string, unknown> | null {
   }
 }
 
-function pickNonEmptyString(...values: unknown[]): string {
-  for (const v of values) {
-    if (typeof v === "string" && v.trim().length > 0) {
-      return v.trim();
-    }
-  }
-  return "";
-}
-
 function readAudioDuration(file: File): Promise<number> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
@@ -147,7 +135,7 @@ function readAudioDuration(file: File): Promise<number> {
 export function AdminDashboard(props: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>("courses");
 
-  // --- Bloc Cours ---
+  // --- Bloc Cours (conservé tel quel) ---
   const [selectedSeries, setSelectedSeries] = useState<string[]>(["S1"]);
   const [selectedSubject, setSelectedSubject] = useState("Mathématiques");
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
@@ -190,7 +178,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   // --- Bloc Audio : Musique & Podcast ---
   const [audioKind, setAudioKind] = useState<AudioKind>("podcast");
   const [audioTitle, setAudioTitle] = useState("");
-  const [audioFile, setAudioFile] = useState<File null |>(null);
+  const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioDuration, setAudioDuration] = useState(0);
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
 
@@ -258,18 +246,10 @@ export function AdminDashboard(props: AdminDashboardProps) {
     if (error) {
       throw new Error(error.message || "Erreur lors de l'appel à admin-ai.");
     }
-    const root = (data || {}) as Record<string, unknown>;
-    const nested =
-      (root.course && typeof root.course === "object"
-        ? (root.course as Record<string, unknown>)
-        : null) ||
-      (root.data && typeof root.data === "object"
-        ? (root.data as Record<string, unknown>)
-        : null);
-    return nested ? { ...nested, ...root } : root;
+    return (data || {}) as Record<string, unknown>;
   }
 
-  // --- Handlers Cours ---
+  // --- Handlers Cours (inchangés + édition/suppression) ---
   async function handlePdfUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -285,37 +265,10 @@ export function AdminDashboard(props: AdminDashboardProps) {
         subject: selectedSubject,
       });
 
-      const ext = extracted as {
-        title?: string;
-        titre?: string;
-        chapter?: string;
-        chapitre?: string;
-        summary?: string;
-        resume_court?: string;
-        content?: string;
-        contenu_detaille?: string;
-        subject_content?: string;
-        raw?: Record<string, unknown>;
-      };
-
-      const raw = ext.raw && typeof ext.raw === "object" ? ext.raw : {};
-      const cleanFileName = file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim();
-
-      setTitle(pickNonEmptyString(ext.title, ext.titre, raw.title, raw.titre, cleanFileName));
-      setChapter(pickNonEmptyString(ext.chapter, ext.chapitre, raw.chapter, raw.chapitre));
-      setShortSummary(
-        pickNonEmptyString(ext.summary, ext.resume_court, raw.summary, raw.resume_court)
-      );
-      setDetailedContent(
-        pickNonEmptyString(
-          ext.content,
-          ext.contenu_detaille,
-          ext.subject_content,
-          raw.content,
-          raw.contenu_detaille,
-          raw.subject_content
-        )
-      );
+      setTitle(extracted.titre);
+      setChapter(extracted.chapitre);
+      setShortSummary(extracted.resume_court);
+      setDetailedContent(extracted.contenu_detaille);
       setStatusMessage("PDF extrait avec succès. Vérifie puis enregistre.");
     } catch (err) {
       const rawMsg =
@@ -433,29 +386,17 @@ export function AdminDashboard(props: AdminDashboardProps) {
     setIsGeneratingQuiz(true);
     try {
       const data = await invokeAdminAi({
-        action: "generate_quiz",
-        series: selectedSeries,
+        action: "quiz",
+        series: selectedSeries.join(", "),
         subject: selectedSubject,
-        title: quizTitle.trim(),
-        questions_count: quizCount,
-        text: detailedContent.trim() || shortSummary.trim() || quizTitle.trim(),
+        fileName: `${quizTitle.trim()}.txt`,
+        prompt: `Génère un quiz QCM de ${quizCount} questions sur le cours "${quizTitle.trim()}" (Baccalauréat Sénégal). Réponds en JSON : {"title":"...","questions":[{"question":"","options":["A","B","C","D"],"answer":"","explanation":""}]}.`,
       });
-
-      const questions = Array.isArray(data.questions)
-        ? data.questions
-        : Array.isArray(data.quiz)
-          ? data.quiz
-          : [];
-
-      const formatted = JSON.stringify(
-        {
-          title: pickNonEmptyString(data.title, `Quiz — ${quizTitle.trim()}`),
-          questions,
-        },
-        null,
-        2
-      );
-      setQuizPreview(formatted);
+      const rawText =
+        typeof data.contenu_detaille === "string" && data.contenu_detaille.trim()
+          ? data.contenu_detaille
+          : JSON.stringify(data.raw ?? data, null, 2);
+      setQuizPreview(rawText);
       setStatusMessage("Quiz généré par l'IA. Vérifie puis enregistre.");
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : "Erreur génération quiz.");
@@ -540,27 +481,24 @@ export function AdminDashboard(props: AdminDashboardProps) {
     setIsGeneratingAnnale(true);
     try {
       const data = await invokeAdminAi({
-        action: "generate_annale",
-        series: selectedSeries,
+        action: "annale",
+        series: selectedSeries.join(", "),
         subject: selectedSubject,
-        title: annaleTitle.trim(),
-        year: annaleYear,
-        text: detailedContent.trim() || shortSummary.trim() || annaleTitle.trim(),
+        fileName: `${annaleTitle.trim()}.txt`,
+        prompt: `Génère un sujet type Bac Sénégal (${annaleYear}) et son corrigé détaillé sur "${annaleTitle.trim()}". Réponds en JSON : {"title":"...","year":${annaleYear},"subject_text":"...","correction":"..."}.`,
       });
+      const parsed =
+        tryParseObject(String(data.contenu_detaille || "")) ||
+        (data.raw && typeof data.raw === "object"
+          ? (data.raw as Record<string, unknown>)
+          : null);
 
-      const subjectText = pickNonEmptyString(
-        data.subject_content,
-        data.enonce,
-        data.content
+      setAnnaleSubjectText(
+        String(parsed?.subject_text || parsed?.enonce || data.contenu_detaille || "").trim()
       );
-      const correctionText = pickNonEmptyString(
-        data.correction_content,
-        data.correction,
-        data.corrige
+      setAnnaleCorrection(
+        String(parsed?.correction || parsed?.corrige || "").trim()
       );
-
-      setAnnaleSubjectText(subjectText);
-      setAnnaleCorrection(correctionText);
       setStatusMessage("Annale générée par l'IA. Vérifie puis enregistre.");
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : "Erreur génération annale.");
@@ -586,8 +524,6 @@ export function AdminDashboard(props: AdminDashboardProps) {
         series: selectedSeries,
         content: annaleSubjectText.trim(),
         correction: annaleCorrection.trim(),
-        subject_content: annaleSubjectText.trim(),
-        correction_content: annaleCorrection.trim(),
       };
 
       const { error } = editingAnnaleId
@@ -610,8 +546,8 @@ export function AdminDashboard(props: AdminDashboardProps) {
     setEditingAnnaleId(row.id);
     setAnnaleTitle(row.title || "");
     setAnnaleYear(Number(row.year) || new Date().getFullYear());
-    setAnnaleSubjectText(pickNonEmptyString(row.subject_content, row.content));
-    setAnnaleCorrection(pickNonEmptyString(row.correction_content, row.correction));
+    setAnnaleSubjectText(row.content || "");
+    setAnnaleCorrection(row.correction || "");
     if (row.subject) setSelectedSubject(row.subject);
     if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
     setActiveTab("annales");
@@ -642,29 +578,17 @@ export function AdminDashboard(props: AdminDashboardProps) {
     setIsGeneratingCards(true);
     try {
       const data = await invokeAdminAi({
-        action: "generate_flashcards",
-        series: selectedSeries,
+        action: "flashcards",
+        series: selectedSeries.join(", "),
         subject: selectedSubject,
-        title: deckTitle.trim(),
-        cards_count: cardsCount,
-        text: detailedContent.trim() || shortSummary.trim() || deckTitle.trim(),
+        fileName: `${deckTitle.trim()}.txt`,
+        prompt: `Génère ${cardsCount} flashcards recto/verso sur "${deckTitle.trim()}" (Baccalauréat Sénégal). Réponds en JSON : {"title":"...","cards":[{"front":"","back":""}]}.`,
       });
-
-      const cards = Array.isArray(data.flashcards)
-        ? data.flashcards
-        : Array.isArray(data.cards)
-          ? data.cards
-          : [];
-
-      const formatted = JSON.stringify(
-        {
-          title: pickNonEmptyString(data.title, `Flashcards — ${deckTitle.trim()}`),
-          cards,
-        },
-        null,
-        2
-      );
-      setFlashcardsPreview(formatted);
+      const rawText =
+        typeof data.contenu_detaille === "string" && data.contenu_detaille.trim()
+          ? data.contenu_detaille
+          : JSON.stringify(data.raw ?? data, null, 2);
+      setFlashcardsPreview(rawText);
       setStatusMessage("Flashcards générées par l'IA. Vérifie puis enregistre.");
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : "Erreur génération flashcards.");
