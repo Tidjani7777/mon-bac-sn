@@ -149,42 +149,36 @@ function getSubjectIcon(subject: string): {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
-  if (s.includes('franc')) {
-    return { Icon: Feather, className: 'bg-sky-100 text-sky-600 border-sky-300' };
-  }
-  if (s.includes('philo')) {
-    return { Icon: Compass, className: 'bg-violet-100 text-violet-600 border-violet-300' };
-  }
+  const neutralClass = 'bg-slate-800/70 text-slate-300 border-slate-700';
+
+  if (s.includes('franc')) return { Icon: Feather, className: neutralClass };
+  if (s.includes('philo')) return { Icon: Compass, className: neutralClass };
   if (s.includes('histoire') || s.includes('geographie')) {
-    return { Icon: Globe2, className: 'bg-amber-100 text-amber-700 border-amber-300' };
+    return { Icon: Globe2, className: neutralClass };
   }
-  if (s.includes('math')) {
-    return { Icon: Calculator, className: 'bg-blue-100 text-blue-600 border-blue-300' };
-  }
+  if (s.includes('math')) return { Icon: Calculator, className: neutralClass };
   if (s.includes('physique') || s.includes('chimie')) {
-    return { Icon: Atom, className: 'bg-cyan-100 text-cyan-700 border-cyan-300' };
+    return { Icon: Atom, className: neutralClass };
   }
   if (s.includes('svt') || s.includes('sciences de la vie')) {
-    return { Icon: Dna, className: 'bg-emerald-100 text-emerald-600 border-emerald-300' };
+    return { Icon: Dna, className: neutralClass };
   }
   if (s.includes('econom') || s.includes('comptabil') || s.includes('gestion')) {
-    return { Icon: TrendingUp, className: 'bg-teal-100 text-teal-700 border-teal-300' };
+    return { Icon: TrendingUp, className: neutralClass };
   }
-  if (s.includes('droit')) {
-    return { Icon: Scale, className: 'bg-rose-100 text-rose-600 border-rose-300' };
-  }
+  if (s.includes('droit')) return { Icon: Scale, className: neutralClass };
   if (s.includes('ingenieur') || s.includes('techno')) {
-    return { Icon: Cpu, className: 'bg-orange-100 text-orange-600 border-orange-300' };
+    return { Icon: Cpu, className: neutralClass };
   }
   if (
     ['anglais', 'espagnol', 'allemand', 'arabe', 'russe', 'portugais', 'italien', 'latin', 'grec'].some(
       (lang) => s.includes(lang)
     )
   ) {
-    return { Icon: Languages, className: 'bg-fuchsia-100 text-fuchsia-600 border-fuchsia-300' };
+    return { Icon: Languages, className: neutralClass };
   }
 
-  return { Icon: BookOpen, className: 'bg-emerald-100 text-emerald-600 border-emerald-300' };
+  return { Icon: BookOpen, className: neutralClass };
 }
 
 function getAllowedSubjectsForProfile(
@@ -782,27 +776,6 @@ function AuthenticatedAppShell({
                     Préparation Baccalauréat • Série {effectiveSerie}
                   </p>
                 </div>
-
-                {showLiteraryTrack && (
-                  <div className="bg-slate-900 border border-emerald-700/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-semibold text-emerald-300">
-                        Série littéraire — Langues & matières officielles
-                      </p>
-                      <p className="text-xs sm:text-sm text-slate-300">
-                        Accède à ton espace matières (LV1/LV2, langues anciennes, options L2) verrouillé après inscription.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('literary_track')}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold shrink-0 transition"
-                    >
-                      <GraduationCap className="w-4 h-4" />
-                      <span>Ouvrir mon parcours</span>
-                    </button>
-                  </div>
-                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="bg-gradient-to-br from-emerald-950/70 via-slate-900 to-slate-900 border border-emerald-700/40 rounded-2xl p-4 flex flex-col justify-between gap-3">
