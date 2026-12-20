@@ -190,7 +190,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   // --- Bloc Audio : Musique & Podcast ---
   const [audioKind, setAudioKind] = useState<AudioKind>("podcast");
   const [audioTitle, setAudioTitle] = useState("");
-  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [audioFile, setAudioFile] = useState<File null |>(null);
   const [audioDuration, setAudioDuration] = useState(0);
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
 
@@ -279,29 +279,40 @@ export function AdminDashboard(props: AdminDashboardProps) {
     setIsExtractingPdf(true);
 
     try {
-      const extracted = (await extractCourseFromPdf({
+      const extracted = await extractCourseFromPdf({
         file,
         series: selectedSeries.join(", "),
         subject: selectedSubject,
-      })) as Record<string, unknown>;
+      });
 
-      const raw = (extracted.raw && typeof extracted.raw === "object"
-        ? (extracted.raw as Record<string, unknown>)
-        : {}) as Record<string, unknown>;
+      const ext = extracted as {
+        title?: string;
+        titre?: string;
+        chapter?: string;
+        chapitre?: string;
+        summary?: string;
+        resume_court?: string;
+        content?: string;
+        contenu_detaille?: string;
+        subject_content?: string;
+        raw?: Record<string, unknown>;
+      };
 
+      const raw = ext.raw && typeof ext.raw === "object" ? ext.raw : {};
       const cleanFileName = file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim();
 
-      setTitle(pickNonEmptyString(extracted.title, extracted.titre, raw.title, cleanFileName));
-      setChapter(pickNonEmptyString(extracted.chapter, extracted.chapitre, raw.chapter));
+      setTitle(pickNonEmptyString(ext.title, ext.titre, raw.title, raw.titre, cleanFileName));
+      setChapter(pickNonEmptyString(ext.chapter, ext.chapitre, raw.chapter, raw.chapitre));
       setShortSummary(
-        pickNonEmptyString(extracted.summary, extracted.resume_court, raw.summary)
+        pickNonEmptyString(ext.summary, ext.resume_court, raw.summary, raw.resume_court)
       );
       setDetailedContent(
         pickNonEmptyString(
-          extracted.content,
-          extracted.contenu_detaille,
+          ext.content,
+          ext.contenu_detaille,
+          ext.subject_content,
           raw.content,
-          extracted.subject_content,
+          raw.contenu_detaille,
           raw.subject_content
         )
       );
