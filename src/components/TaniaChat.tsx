@@ -46,6 +46,49 @@ function formatNow(): string {
   });
 }
 
+function compressImageToDataUrl(
+  file: File,
+  maxDim = 1600,
+  quality = 0.82
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width >= height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Canvas indisponible.'));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Format image non supporté par le navigateur.'));
+    };
+
+    img.src = objectUrl;
+  });
+}
+
 export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
   const [messages, setMessages] = useState<DisplayMessage[]>(() => [
     {
@@ -125,11 +168,16 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
     };
   }, [scrollToBottom]);
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    const isSupportedMime =
+      /^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(file.type) ||
+      /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+
+    if (!isSupportedMime && file.type && !file.type.startsWith('image/')) {
       setMessages((prev) => [
         ...prev,
         {
@@ -143,27 +191,38 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
       return;
     }
 
-    if (file.size > 4 * 1024 * 1024) {
+    try {
+      let dataUrl = await compressImageToDataUrl(file);
+      if (dataUrl.length > 5_200_000) {
+        dataUrl = await compressImageToDataUrl(file, 1200, 0.72);
+      }
+      if (dataUrl.length > 5_500_000) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `${Date.now()}-err-size`,
+            role: 'assistant',
+            content: 'L’image reste trop lourde même après compression.',
+            timestamp: formatNow(),
+            isError: true
+          }
+        ]);
+        return;
+      }
+      setImageBase64(dataUrl);
+    } catch {
       setMessages((prev) => [
         ...prev,
         {
-          id: `${Date.now()}-err-size`,
+          id: `${Date.now()}-err-read`,
           role: 'assistant',
-          content: 'L’image est trop lourde (maximum 4 Mo).',
+          content:
+            'Impossible de lire cette photo sur cet appareil. Essaie d’enregistrer en JPG/PNG ou de choisir une capture d’écran.',
           timestamp: formatNow(),
           isError: true
         }
       ]);
-      return;
     }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageBase64(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSend = async (e: React.FormEvent) => {
@@ -407,7 +466,7 @@ export function TaniaChat({ profile, selectedSerie, onBack }: TaniaChatProps) {
           name="taniaImage"
           ref={fileInputRef}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp,image/*"
           onChange={handleImageChange}
           className="hidden"
         />
