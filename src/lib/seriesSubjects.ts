@@ -33,7 +33,6 @@ export const SUBJECTS_BY_SERIES: Record<string, string[]> = {
     'Mathématiques',
     'Physique-Chimie',
     'SVT',
-    'Sciences de l’Ingénieur',
     'Philosophie',
     'Français',
     'Histoire-Géographie',
@@ -44,60 +43,37 @@ export const SUBJECTS_BY_SERIES: Record<string, string[]> = {
     'Philosophie',
     'Histoire-Géographie',
     'Mathématiques',
-    'Anglais',
-    'Espagnol',
-    'Allemand',
-    'Arabe',
-    'Portugais',
-    'Italien',
-    'Russe',
-    'Latin',
-    'Grec'
+    'Anglais'
   ],
   "L'1": [
     'Français',
     'Philosophie',
     'Histoire-Géographie',
     'Mathématiques',
-    'Anglais',
-    'Espagnol',
-    'Allemand',
-    'Arabe',
-    'Portugais',
-    'Italien',
-    'Russe'
+    'Anglais'
   ],
   L2: [
     'Français',
     'Philosophie',
     'Histoire-Géographie',
     'Mathématiques',
-    'Économie',
-    'SVT',
-    'Physique-Chimie',
     'Anglais',
-    'Espagnol',
-    'Allemand',
-    'Arabe',
-    'Portugais',
-    'Italien',
-    'Russe'
+    'Économie générale',
+    'Sciences de la Vie et de la Terre',
+    'Sciences physiques'
   ],
   G: [
-    'Économie',
+    'Économie générale',
     'Comptabilité',
     'Gestion',
     'Mathématiques',
-    'Droit',
     'Français',
-    'Philosophie',
     'Histoire-Géographie',
     'Anglais'
   ],
   T: [
     'Mathématiques',
-    'Physique-Chimie',
-    'Technologie',
+    'Sciences physiques',
     'Philosophie',
     'Français',
     'Histoire-Géographie',
@@ -129,6 +105,14 @@ function normalizeText(value: string): string {
     .trim();
 }
 
+function isOfficialLanguage(subject: string): boolean {
+  const norm = normalizeText(subject);
+  return OFFICIAL_LANGUAGES.some((lang) => {
+    const normLang = normalizeText(lang);
+    return norm === normLang || norm.startsWith(`${normLang} `);
+  });
+}
+
 export function matchesSeries(
   seriesList: string[] | null | undefined,
   selectedSeries: string
@@ -143,53 +127,66 @@ export function getSubjectsForSeries(
   student?: StudentTrackFilter | null
 ): string[] {
   const official = SUBJECTS_BY_SERIES[selectedSeries] || [];
+  const isAdmin = student?.role === 'admin';
+  const isL2 = selectedSeries === 'L2';
+  const isLiterary = isL2 || selectedSeries === 'L1' || selectedSeries === "L'1";
+
   const fromDb = courses
     .filter((c) => matchesSeries(c.series, selectedSeries) && c.subject)
     .map((c) => String(c.subject).trim());
 
-  const merged = Array.from(new Set([...official, ...fromDb]));
-
-  if (!student || student.role === 'admin') {
-    return merged;
+  // Visiteur non connecté : base officielle sans déverser toutes les langues
+  if (!student) {
+    const dbNonLang = fromDb.filter((s) => !isOfficialLanguage(s));
+    return Array.from(new Set([...official, ...dbNonLang]));
   }
 
-  const isL2 = selectedSeries === 'L2';
-  const isLiterary = isL2 || selectedSeries === 'L1' || selectedSeries === "L'1";
+  // Admin : base officielle + toutes les matières de la BDD
+  if (isAdmin) {
+    return Array.from(new Set([...official, ...fromDb]));
+  }
+
+  // Séries non littéraires : base officielle + matières non-langues de la BDD
   if (!isLiterary) {
-    return merged;
+    const dbNonLang = fromDb.filter((s) => !isOfficialLanguage(s));
+    return Array.from(new Set([...official, ...dbNonLang]));
   }
 
   const isL2Economy = isL2 && normalizeText(student.economy_track || '').includes('econom');
-  const chosenLanguages = new Set<string>();
 
+  const chosenLanguages = new Set<string>();
   if (student.lv1) chosenLanguages.add(normalizeText(student.lv1));
   if (!isL2Economy && student.lv2) chosenLanguages.add(normalizeText(student.lv2));
   if (student.classical_option) chosenLanguages.add(normalizeText(student.classical_option));
   if (!isL2Economy && student.l2_option) chosenLanguages.add(normalizeText(student.l2_option));
   if (student.include_greek_in_l1a) chosenLanguages.add('grec');
 
-  return merged.filter((subject) => {
-    const normSubj = normalizeText(subject);
-
-    if (isL2 && normSubj.includes('econom')) {
-      return isL2Economy;
-    }
-
-    const isLanguageSubject = OFFICIAL_LANGUAGES.some((lang) => {
-      const normLang = normalizeText(lang);
-      return normSubj === normLang || normSubj.startsWith(`${normLang} `);
-    });
-
-    if (!isLanguageSubject) {
-      return true;
-    }
-
-    if (chosenLanguages.size === 0) {
-      return normSubj === 'anglais';
-    }
-
-    return Array.from(chosenLanguages).some(
-      (lang) => normSubj === lang || normSubj.includes(lang)
-    );
+  const baseFiltered = official.filter((subj) => {
+    const norm = normalizeText(subj);
+    if (isL2 && norm.includes('econom')) return isL2Economy;
+    if (!isOfficialLanguage(subj)) return true;
+    if (chosenLanguages.size === 0) return norm === 'anglais';
+    return chosenLanguages.has(norm);
   });
+
+  const dbFiltered = fromDb.filter((subj) => {
+    const norm = normalizeText(subj);
+    if (isL2 && norm.includes('econom')) return isL2Economy;
+    if (!isOfficialLanguage(subj)) return true;
+    return chosenLanguages.has(norm);
+  });
+
+  const merged = Array.from(new Set([...baseFiltered, ...dbFiltered]));
+
+  // Ajoute explicitement LV1 et LV2 choisies par l'élève
+  for (const lang of chosenLanguages) {
+    const formatted =
+      OFFICIAL_LANGUAGES.find((l) => normalizeText(l) === lang) ||
+      lang.charAt(0).toUpperCase() + lang.slice(1);
+    if (!merged.some((m) => normalizeText(m) === lang)) {
+      merged.push(formatted);
+    }
+  }
+
+  return merged;
 }
