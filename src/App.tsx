@@ -19,7 +19,14 @@ import {
   ArrowLeft,
   ChevronRight,
   CheckCircle2,
-  X
+  X,
+  Calculator,
+  FlaskConical,
+  Leaf,
+  Scale,
+  Globe,
+  Languages,
+  TrendingUp
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { SUBJECTS_BY_SERIES } from './lib/seriesSubjects';
@@ -86,24 +93,46 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-function getSubjectTag(subjectName: string): string {
+function getSubjectVisual(subjectName: string): {
+  Icon: React.ComponentType<{ className?: string }>;
+  tag: string;
+} {
   const s = (subjectName || '').toLowerCase();
-  if (s.includes('math')) return 'MATH';
-  if (s.includes('phys') || s.includes('chim') || /\bpc\b/.test(s)) return 'PC';
-  if (s.includes('svt') || s.includes('sciences de la vie')) return 'SVT';
-  if (s.includes('philo')) return 'PHILO';
-  if (s.includes('fran')) return 'FR';
-  if (s.includes('hist') || s.includes('géo') || s.includes('geographie')) return 'HG';
-  if (s.includes('angl')) return 'ANG';
-  if (s.includes('portug')) return 'PT';
-  if (s.includes('espagn')) return 'ES';
-  if (s.includes('allem')) return 'DE';
-  if (s.includes('arab')) return 'AR';
-  if (s.includes('écon') || s.includes('econ')) return 'ÉCO';
-  if (s.includes('compt')) return 'COM';
-  if (s.includes('gest')) return 'GES';
-  if (s.includes('ingénieur')) return 'SI';
-  return (subjectName || 'BAC').trim().slice(0, 3).toUpperCase();
+  if (s.includes('math')) return { Icon: Calculator, tag: 'Maths' };
+  if (s.includes('phys') || s.includes('chim') || /\bpc\b/.test(s)) {
+    return { Icon: FlaskConical, tag: 'PC' };
+  }
+  if (s.includes('svt') || s.includes('sciences de la vie')) {
+    return { Icon: Leaf, tag: 'SVT' };
+  }
+  if (s.includes('philo')) return { Icon: Scale, tag: 'Philo' };
+  if (s.includes('fran')) return { Icon: BookOpen, tag: 'Lettres' };
+  if (s.includes('hist') || s.includes('géo') || s.includes('geographie')) {
+    return { Icon: Globe, tag: 'HG' };
+  }
+  if (
+    s.includes('angl') ||
+    s.includes('portug') ||
+    s.includes('espagn') ||
+    s.includes('allem') ||
+    s.includes('arab') ||
+    s.includes('ital') ||
+    s.includes('russe') ||
+    s.includes('latin') ||
+    s.includes('grec')
+  ) {
+    return { Icon: Languages, tag: 'Langue' };
+  }
+  if (
+    s.includes('écon') ||
+    s.includes('econ') ||
+    s.includes('compt') ||
+    s.includes('gest') ||
+    s.includes('droit')
+  ) {
+    return { Icon: TrendingUp, tag: 'Gestion' };
+  }
+  return { Icon: BookOpen, tag: 'Bac' };
 }
 
 function isLiterarySerie(serie?: string): boolean {
@@ -717,7 +746,7 @@ function AuthenticatedAppShell({
             }
           >
             {showBackBar && (
-              <div className="section-action-bar sticky top-0 sm:top-[88px] z-20 flex items-center justify-between rounded-xl border border-slate-800/90 bg-slate-950/95 backdrop-blur px-2.5 py-2 shadow-sm">
+              <div className="section-action-bar sticky top-0 sm:top-[90px] z-20 flex items-center justify-between rounded-xl border border-slate-800/90 bg-slate-950/95 backdrop-blur px-2.5 py-2 shadow-sm">
                 <button
                   type="button"
                   data-back-button="true"
@@ -1048,9 +1077,9 @@ function AuthenticatedAppShell({
                     </div>
 
                     {serieCourses.length > 0 && (
-                      <section className="space-y-2.5">
+                      <section className="space-y-2.5 overflow-hidden">
                         <h3 className="text-sm font-bold text-white">Récents</h3>
-                        <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory">
+                        <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory scroll-pt-24">
                           {serieCourses.slice(0, 6).map((c) => (
                             <button
                               key={c.id}
@@ -1092,7 +1121,7 @@ function AuthenticatedAppShell({
                           const count = serieCourses.filter((c) =>
                             belongsToSubject(c.subject, subj)
                           ).length;
-                          const tag = getSubjectTag(subj);
+                          const { Icon: SubjectIcon, tag } = getSubjectVisual(subj);
 
                           return (
                             <button
@@ -1102,9 +1131,12 @@ function AuthenticatedAppShell({
                               className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 text-left transition"
                             >
                               <div className="flex items-center gap-3.5 min-w-0">
-                                <span className="min-w-[44px] h-10 px-2 rounded-xl bg-emerald-950 text-emerald-300 border border-emerald-700/40 flex items-center justify-center text-[10px] font-bold tracking-wider shrink-0">
-                                  {tag}
-                                </span>
+                                <div className="w-11 h-11 rounded-xl bg-emerald-950 text-emerald-300 border border-emerald-700/40 flex flex-col items-center justify-center shrink-0">
+                                  <SubjectIcon className="w-4 h-4" />
+                                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
+                                    {tag}
+                                  </span>
+                                </div>
                                 <div className="min-w-0">
                                   <p className="font-semibold text-white text-sm sm:text-base truncate">
                                     {subj}
