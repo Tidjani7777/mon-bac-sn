@@ -19,7 +19,17 @@ import {
   ArrowLeft,
   ChevronRight,
   CheckCircle2,
-  X
+  X,
+  Feather,
+  Compass,
+  Globe2,
+  Calculator,
+  Atom,
+  Dna,
+  TrendingUp,
+  Languages,
+  Scale,
+  Cpu
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { SUBJECTS_BY_SERIES } from './lib/seriesSubjects';
@@ -128,6 +138,53 @@ function belongsToSubject(courseSubject: string, targetSubject: string): boolean
     return true;
   }
   return false;
+}
+
+function getSubjectIcon(subject: string): {
+  Icon: React.ComponentType<{ className?: string }>;
+  className: string;
+} {
+  const s = subject
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  if (s.includes('franc')) {
+    return { Icon: Feather, className: 'bg-sky-950/70 text-sky-300 border-sky-700/50' };
+  }
+  if (s.includes('philo')) {
+    return { Icon: Compass, className: 'bg-purple-950/70 text-purple-300 border-purple-700/50' };
+  }
+  if (s.includes('histoire') || s.includes('geographie')) {
+    return { Icon: Globe2, className: 'bg-amber-950/70 text-amber-300 border-amber-700/50' };
+  }
+  if (s.includes('math')) {
+    return { Icon: Calculator, className: 'bg-indigo-950/70 text-indigo-300 border-indigo-700/50' };
+  }
+  if (s.includes('physique') || s.includes('chimie')) {
+    return { Icon: Atom, className: 'bg-cyan-950/70 text-cyan-300 border-cyan-700/50' };
+  }
+  if (s.includes('svt') || s.includes('sciences de la vie')) {
+    return { Icon: Dna, className: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50' };
+  }
+  if (s.includes('econom') || s.includes('comptabil') || s.includes('gestion')) {
+    return { Icon: TrendingUp, className: 'bg-teal-950/70 text-teal-300 border-teal-700/50' };
+  }
+  if (s.includes('droit')) {
+    return { Icon: Scale, className: 'bg-rose-950/70 text-rose-300 border-rose-700/50' };
+  }
+  if (s.includes('ingenieur') || s.includes('techno')) {
+    return { Icon: Cpu, className: 'bg-orange-950/70 text-orange-300 border-orange-700/50' };
+  }
+  if (
+    ['anglais', 'espagnol', 'allemand', 'arabe', 'russe', 'portugais', 'italien', 'latin', 'grec'].some(
+      (lang) => s.includes(lang)
+    )
+  ) {
+    return { Icon: Languages, className: 'bg-fuchsia-950/70 text-fuchsia-300 border-fuchsia-700/50' };
+  }
+
+  return { Icon: BookOpen, className: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50' };
 }
 
 function getAllowedSubjectsForProfile(
@@ -1019,10 +1076,11 @@ function AuthenticatedAppShell({
                       </div>
 
                       <div className="space-y-2.5">
-                        {allSubjectsForSerie.map((subj, idx) => {
+                        {allSubjectsForSerie.map((subj) => {
                           const count = serieCourses.filter((c) =>
                             belongsToSubject(c.subject, subj)
                           ).length;
+                          const { Icon: SubjectIcon, className: iconClass } = getSubjectIcon(subj);
 
                           return (
                             <button
@@ -1032,8 +1090,10 @@ function AuthenticatedAppShell({
                               className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 text-left transition"
                             >
                               <div className="flex items-center gap-3.5 min-w-0">
-                                <span className="w-8 h-8 rounded-xl bg-emerald-950 text-emerald-300 border border-emerald-700/40 flex items-center justify-center text-xs font-bold shrink-0">
-                                  {idx + 1}
+                                <span
+                                  className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${iconClass}`}
+                                >
+                                  <SubjectIcon className="w-4 h-4" />
                                 </span>
                                 <div className="min-w-0">
                                   <p className="font-semibold text-white text-sm sm:text-base truncate">
