@@ -742,11 +742,13 @@ function AuthenticatedAppShell({
             className={
               isMobileChatView
                 ? 'max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6'
-                : 'max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5'
+                : `max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5 ${
+                    showBackBar ? 'pt-16 sm:pt-6' : ''
+                  }`
             }
           >
             {showBackBar && (
-              <div className="section-action-bar sticky top-0 sm:top-[90px] z-20 flex items-center justify-between rounded-xl border border-slate-800/90 bg-slate-950/95 backdrop-blur px-2.5 py-2 shadow-sm">
+              <div className="section-action-bar flex items-center justify-between">
                 <button
                   type="button"
                   data-back-button="true"
