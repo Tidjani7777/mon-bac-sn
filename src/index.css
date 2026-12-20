@@ -177,22 +177,21 @@ html.light .text-red-400 {
   color: #b91c1c !important;
 }
 
-/* Barre d'action Retour fixe sous le header sur mobile, collée sur desktop */
+/* Barre d'action Retour : au-dessus des onglets, sous le header, fond plein */
 .section-action-bar,
 [data-section-header="true"] {
   position: fixed !important;
-  top: 56px !important;
+  top: 54px !important;
   left: 0 !important;
   right: 0 !important;
-  z-index: 30;
+  z-index: 35 !important;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 14px;
-  background-color: rgba(2, 6, 23, 0.96);
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+  padding: 6px 12px;
+  background-color: #020617 !important;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.85);
 }
 
 @media (min-width: 640px) {
@@ -202,7 +201,7 @@ html.light .text-red-400 {
     top: 90px !important;
     left: auto !important;
     right: auto !important;
-    z-index: 20;
+    z-index: 35 !important;
     margin-bottom: 16px;
     border-radius: 12px;
     border: 1px solid rgba(51, 65, 85, 0.9);
@@ -211,7 +210,7 @@ html.light .text-red-400 {
 
 html.light .section-action-bar,
 html.light [data-section-header="true"] {
-  background-color: rgba(241, 245, 249, 0.96) !important;
+  background-color: #f1f5f9 !important;
   border-bottom-color: #cbd5e1 !important;
 }
 
