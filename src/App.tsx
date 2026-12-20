@@ -145,7 +145,6 @@ function getAllowedSubjectsForProfile(
     include_greek_in_l1a?: boolean | null;
   };
 
-  // Si l'élève en L2 prend Économie générale, on garde toutes les matières de la série L2
   if (serie === 'L2' && p.economy_track === 'Économie générale') {
     const hasEconomy = base.some(
       (s) => s.toLowerCase().includes('écon') || s.toLowerCase().includes('econ')
