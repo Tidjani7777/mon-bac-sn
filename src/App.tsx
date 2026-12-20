@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
   LayoutDashboard,
@@ -255,6 +255,11 @@ function AuthenticatedAppShell({
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
+  const historyDepthRef = useRef(0);
+  const isPoppingRef = useRef(false);
+  const initializedHistoryRef = useRef(false);
+  const lastViewKeyRef = useRef<string>('');
+
   const isAdmin = profile?.role === 'admin';
   const effectiveSerie: Serie = isAdmin ? selectedSerie : profile?.serie || selectedSerie;
 
@@ -266,6 +271,18 @@ function AuthenticatedAppShell({
   const showLiteraryTrack = useMemo(
     () => isLiterarySerie(profile?.serie || effectiveSerie),
     [profile?.serie, effectiveSerie]
+  );
+
+  const currentViewKey = useMemo(
+    () =>
+      [
+        section,
+        openSubject ?? '',
+        openCourse?.id ?? '',
+        activeQuizId ?? '',
+        activeDeckId ?? ''
+      ].join('|'),
+    [section, openSubject, openCourse, activeQuizId, activeDeckId]
   );
 
   const navigateTo = useCallback(
@@ -285,44 +302,98 @@ function AuthenticatedAppShell({
     [section]
   );
 
-  const handleGoBack = useCallback(() => {
+  const stepBackInApp = useCallback((): boolean => {
     setStatusNote(null);
 
     if (section === 'courses') {
       if (openCourse) {
         setOpenCourse(null);
-        return;
+        return true;
       }
       if (openSubject) {
         setOpenSubject(null);
-        return;
+        return true;
       }
     }
 
     if (activeQuizId) {
       setActiveQuizId(null);
       setQuizAnswers({});
-      return;
+      return true;
     }
 
     if (activeDeckId) {
       setActiveDeckId(null);
       setCardIndex(0);
       setShowBackCard(false);
+      return true;
+    }
+
+    if (navHistory.length > 0) {
+      const nextStack = [...navHistory];
+      const previousSection = nextStack.pop() || 'dashboard';
+      setNavHistory(nextStack);
+      setSection(previousSection);
+      return true;
+    }
+
+    if (section !== 'dashboard') {
+      setOpenCourse(null);
+      setOpenSubject(null);
+      setSection('dashboard');
+      return true;
+    }
+
+    return false;
+  }, [section, openCourse, openSubject, activeQuizId, activeDeckId, navHistory]);
+
+  const handleGoBack = useCallback(() => {
+    if (historyDepthRef.current > 0) {
+      window.history.back();
+    } else {
+      stepBackInApp();
+    }
+  }, [stepBackInApp]);
+
+  // Synchronise chaque changement d'écran avec l'historique du navigateur / téléphone
+  useEffect(() => {
+    if (!initializedHistoryRef.current) {
+      initializedHistoryRef.current = true;
+      lastViewKeyRef.current = currentViewKey;
+      window.history.replaceState({ monbacApp: true, depth: 0 }, '', window.location.href);
       return;
     }
 
-    setNavHistory((prev) => {
-      if (prev.length === 0) {
-        setSection('dashboard');
-        return [];
+    if (isPoppingRef.current) {
+      isPoppingRef.current = false;
+      lastViewKeyRef.current = currentViewKey;
+      return;
+    }
+
+    if (lastViewKeyRef.current !== currentViewKey) {
+      historyDepthRef.current += 1;
+      window.history.pushState(
+        { monbacApp: true, depth: historyDepthRef.current },
+        '',
+        window.location.href
+      );
+      lastViewKeyRef.current = currentViewKey;
+    }
+  }, [currentViewKey]);
+
+  // Intercepte le bouton Retour physique / gestuel du téléphone
+  useEffect(() => {
+    const handlePopState = () => {
+      const handled = stepBackInApp();
+      if (handled) {
+        isPoppingRef.current = true;
+        historyDepthRef.current = Math.max(0, historyDepthRef.current - 1);
       }
-      const nextStack = [...prev];
-      const previousSection = nextStack.pop() || 'dashboard';
-      setSection(previousSection);
-      return nextStack;
-    });
-  }, [section, openCourse, openSubject, activeQuizId, activeDeckId]);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [stepBackInApp]);
 
   useEffect(() => {
     if (profile) {
@@ -460,7 +531,7 @@ function AuthenticatedAppShell({
     section === 'quizzes' ||
     section === 'flashcards';
   const isMobileChatView = section === 'tania';
-  const showFixedBackBar = section !== 'dashboard' && !isMobileChatView;
+  const showBackBar = section !== 'dashboard' && !isMobileChatView;
   const keySubjects = KEY_SUBJECTS_BY_SERIE[effectiveSerie] || [
     'Mathématiques',
     'Physique-Chimie',
@@ -620,28 +691,27 @@ function AuthenticatedAppShell({
             </div>
           </header>
 
-          {showFixedBackBar && (
-            <div className="fixed top-[53px] sm:top-[96px] inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-b border-slate-800/80 shadow-md">
-              <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
+          <main
+            className={
+              isMobileChatView
+                ? 'max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6'
+                : 'max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5'
+            }
+          >
+            {showBackBar && (
+              <div className="section-action-bar rounded-xl border border-slate-800/80 bg-slate-900/80">
                 <button
                   type="button"
+                  data-back-button="true"
                   onClick={handleGoBack}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-white whitespace-nowrap transition"
+                  className="back-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-white whitespace-nowrap transition"
                 >
                   <ArrowLeft className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>Retour</span>
                 </button>
               </div>
-            </div>
-          )}
+            )}
 
-          <main
-            className={`${showFixedBackBar ? 'pt-12 sm:pt-14 ' : ''}${
-              isMobileChatView
-                ? 'max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6'
-                : 'max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5'
-            }`}
-          >
             {statusNote && !isMobileChatView && (
               <div className="bg-emerald-950/60 border border-emerald-700/60 text-emerald-200 rounded-xl px-4 py-2.5 text-sm">
                 {statusNote}
