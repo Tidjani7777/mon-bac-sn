@@ -22,6 +22,10 @@ export interface ExtractedCourseFromPdf {
   chapitre: string;
   resume_court: string;
   contenu_detaille: string;
+  title?: string;
+  chapter?: string;
+  summary?: string;
+  content?: string;
 }
 
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
@@ -109,6 +113,16 @@ function fileToBase64(file: File): Promise<string> {
     reader.onerror = () => reject(new Error('Erreur de lecture du PDF.'));
     reader.readAsDataURL(file);
   });
+}
+
+function pickString(obj: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === 'string' && val.trim().length > 0) {
+      return val.trim();
+    }
+  }
+  return '';
 }
 
 export async function getRemainingTaniaQuota(): Promise<number | null> {
@@ -219,10 +233,39 @@ export async function extractCourseFromPdf(params: {
     throw new Error(detail);
   }
 
+  const root =
+    data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+  const nested =
+    root.course && typeof root.course === 'object'
+      ? (root.course as Record<string, unknown>)
+      : root.data && typeof root.data === 'object'
+        ? (root.data as Record<string, unknown>)
+        : root;
+
+  const fallbackTitle = params.file.name.replace(/\.pdf$/i, '').trim();
+
+  const titre =
+    pickString(nested, ['titre', 'title']) ||
+    pickString(root, ['titre', 'title']) ||
+    fallbackTitle;
+  const chapitre =
+    pickString(nested, ['chapitre', 'chapter']) ||
+    pickString(root, ['chapitre', 'chapter']);
+  const resume_court =
+    pickString(nested, ['resume_court', 'summary', 'resume']) ||
+    pickString(root, ['resume_court', 'summary', 'resume']);
+  const contenu_detaille =
+    pickString(nested, ['contenu_detaille', 'content', 'contenu']) ||
+    pickString(root, ['contenu_detaille', 'content', 'contenu']);
+
   return {
-    titre: String(data?.titre || params.file.name.replace(/\.pdf$/i, '')).trim(),
-    chapitre: String(data?.chapitre || '').trim(),
-    resume_court: String(data?.resume_court || '').trim(),
-    contenu_detaille: String(data?.contenu_detaille || '').trim()
+    titre,
+    chapitre,
+    resume_court,
+    contenu_detaille,
+    title: titre,
+    chapter: chapitre,
+    summary: resume_court,
+    content: contenu_detaille
   };
 }
