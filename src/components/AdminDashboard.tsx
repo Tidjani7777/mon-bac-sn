@@ -190,7 +190,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   // --- Bloc Audio : Musique & Podcast ---
   const [audioKind, setAudioKind] = useState<AudioKind>("podcast");
   const [audioTitle, setAudioTitle] = useState("");
-  const [audioFile, setAudioFile] = useState<File null |>(null);
+  const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioDuration, setAudioDuration] = useState(0);
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
 
