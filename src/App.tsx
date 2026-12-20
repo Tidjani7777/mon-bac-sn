@@ -150,41 +150,41 @@ function getSubjectIcon(subject: string): {
     .replace(/[\u0300-\u036f]/g, '');
 
   if (s.includes('franc')) {
-    return { Icon: Feather, className: 'bg-sky-950/70 text-sky-300 border-sky-700/50' };
+    return { Icon: Feather, className: 'bg-sky-100 text-sky-600 border-sky-300' };
   }
   if (s.includes('philo')) {
-    return { Icon: Compass, className: 'bg-purple-950/70 text-purple-300 border-purple-700/50' };
+    return { Icon: Compass, className: 'bg-violet-100 text-violet-600 border-violet-300' };
   }
   if (s.includes('histoire') || s.includes('geographie')) {
-    return { Icon: Globe2, className: 'bg-amber-950/70 text-amber-300 border-amber-700/50' };
+    return { Icon: Globe2, className: 'bg-amber-100 text-amber-700 border-amber-300' };
   }
   if (s.includes('math')) {
-    return { Icon: Calculator, className: 'bg-indigo-950/70 text-indigo-300 border-indigo-700/50' };
+    return { Icon: Calculator, className: 'bg-blue-100 text-blue-600 border-blue-300' };
   }
   if (s.includes('physique') || s.includes('chimie')) {
-    return { Icon: Atom, className: 'bg-cyan-950/70 text-cyan-300 border-cyan-700/50' };
+    return { Icon: Atom, className: 'bg-cyan-100 text-cyan-700 border-cyan-300' };
   }
   if (s.includes('svt') || s.includes('sciences de la vie')) {
-    return { Icon: Dna, className: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50' };
+    return { Icon: Dna, className: 'bg-emerald-100 text-emerald-600 border-emerald-300' };
   }
   if (s.includes('econom') || s.includes('comptabil') || s.includes('gestion')) {
-    return { Icon: TrendingUp, className: 'bg-teal-950/70 text-teal-300 border-teal-700/50' };
+    return { Icon: TrendingUp, className: 'bg-teal-100 text-teal-700 border-teal-300' };
   }
   if (s.includes('droit')) {
-    return { Icon: Scale, className: 'bg-rose-950/70 text-rose-300 border-rose-700/50' };
+    return { Icon: Scale, className: 'bg-rose-100 text-rose-600 border-rose-300' };
   }
   if (s.includes('ingenieur') || s.includes('techno')) {
-    return { Icon: Cpu, className: 'bg-orange-950/70 text-orange-300 border-orange-700/50' };
+    return { Icon: Cpu, className: 'bg-orange-100 text-orange-600 border-orange-300' };
   }
   if (
     ['anglais', 'espagnol', 'allemand', 'arabe', 'russe', 'portugais', 'italien', 'latin', 'grec'].some(
       (lang) => s.includes(lang)
     )
   ) {
-    return { Icon: Languages, className: 'bg-fuchsia-950/70 text-fuchsia-300 border-fuchsia-700/50' };
+    return { Icon: Languages, className: 'bg-fuchsia-100 text-fuchsia-600 border-fuchsia-300' };
   }
 
-  return { Icon: BookOpen, className: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50' };
+  return { Icon: BookOpen, className: 'bg-emerald-100 text-emerald-600 border-emerald-300' };
 }
 
 function getAllowedSubjectsForProfile(
@@ -1091,7 +1091,7 @@ function AuthenticatedAppShell({
                             >
                               <div className="flex items-center gap-3.5 min-w-0">
                                 <span
-                                  className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${iconClass}`}
+                                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${iconClass}`}
                                 >
                                   <SubjectIcon className="w-4 h-4" />
                                 </span>
