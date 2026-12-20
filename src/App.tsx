@@ -86,6 +86,26 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+function getSubjectTag(subjectName: string): string {
+  const s = (subjectName || '').toLowerCase();
+  if (s.includes('math')) return 'MATH';
+  if (s.includes('phys') || s.includes('chim') || /\bpc\b/.test(s)) return 'PC';
+  if (s.includes('svt') || s.includes('sciences de la vie')) return 'SVT';
+  if (s.includes('philo')) return 'PHILO';
+  if (s.includes('fran')) return 'FR';
+  if (s.includes('hist') || s.includes('géo') || s.includes('geographie')) return 'HG';
+  if (s.includes('angl')) return 'ANG';
+  if (s.includes('portug')) return 'PT';
+  if (s.includes('espagn')) return 'ES';
+  if (s.includes('allem')) return 'DE';
+  if (s.includes('arab')) return 'AR';
+  if (s.includes('écon') || s.includes('econ')) return 'ÉCO';
+  if (s.includes('compt')) return 'COM';
+  if (s.includes('gest')) return 'GES';
+  if (s.includes('ingénieur')) return 'SI';
+  return (subjectName || 'BAC').trim().slice(0, 3).toUpperCase();
+}
+
 function isLiterarySerie(serie?: string): boolean {
   return (
     serie === 'L1' ||
@@ -355,7 +375,6 @@ function AuthenticatedAppShell({
     }
   }, [stepBackInApp]);
 
-  // Synchronise chaque changement d'écran avec l'historique du navigateur / téléphone
   useEffect(() => {
     if (!initializedHistoryRef.current) {
       initializedHistoryRef.current = true;
@@ -381,7 +400,6 @@ function AuthenticatedAppShell({
     }
   }, [currentViewKey]);
 
-  // Intercepte le bouton Retour physique / gestuel du téléphone
   useEffect(() => {
     const handlePopState = () => {
       const handled = stepBackInApp();
@@ -597,7 +615,7 @@ function AuthenticatedAppShell({
         </>
       ) : (
         <div
-          className={`min-h-screen bg-slate-950 text-slate-100 ${
+          className={`min-h-screen bg-slate-950 text-slate-100 overflow-x-clip ${
             isMobileChatView ? 'pb-16 sm:pb-16' : 'pb-28 sm:pb-16'
           }`}
         >
@@ -699,12 +717,12 @@ function AuthenticatedAppShell({
             }
           >
             {showBackBar && (
-              <div className="section-action-bar rounded-xl border border-slate-800/80 bg-slate-900/80">
+              <div className="section-action-bar sticky top-0 sm:top-[88px] z-20 flex items-center justify-between rounded-xl border border-slate-800/90 bg-slate-950/95 backdrop-blur px-2.5 py-2 shadow-sm">
                 <button
                   type="button"
                   data-back-button="true"
                   onClick={handleGoBack}
-                  className="back-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-white whitespace-nowrap transition"
+                  className="back-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-white whitespace-nowrap transition"
                 >
                   <ArrowLeft className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>Retour</span>
@@ -1070,10 +1088,11 @@ function AuthenticatedAppShell({
                       </div>
 
                       <div className="space-y-2.5">
-                        {allSubjectsForSerie.map((subj, idx) => {
+                        {allSubjectsForSerie.map((subj) => {
                           const count = serieCourses.filter((c) =>
                             belongsToSubject(c.subject, subj)
                           ).length;
+                          const tag = getSubjectTag(subj);
 
                           return (
                             <button
@@ -1083,8 +1102,8 @@ function AuthenticatedAppShell({
                               className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 text-left transition"
                             >
                               <div className="flex items-center gap-3.5 min-w-0">
-                                <span className="w-8 h-8 rounded-xl bg-emerald-950 text-emerald-300 border border-emerald-700/40 flex items-center justify-center text-xs font-bold shrink-0">
-                                  {idx + 1}
+                                <span className="min-w-[44px] h-10 px-2 rounded-xl bg-emerald-950 text-emerald-300 border border-emerald-700/40 flex items-center justify-center text-[10px] font-bold tracking-wider shrink-0">
+                                  {tag}
                                 </span>
                                 <div className="min-w-0">
                                   <p className="font-semibold text-white text-sm sm:text-base truncate">
