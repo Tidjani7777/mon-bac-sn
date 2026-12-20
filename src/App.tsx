@@ -1,2050 +1,1616 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import {
-  LayoutDashboard,
-  BookOpen,
-  Headphones,
-  FileCheck2,
-  BrainCircuit,
-  Layers,
-  Sparkles,
-  User,
-  ShieldCheck,
-  LogOut,
-  Download,
-  RefreshCw,
-  Save,
-  GraduationCap,
-  ArrowRight,
-  ArrowLeft,
-  ChevronRight,
-  CheckCircle2,
-  X
-} from 'lucide-react';
-import { supabase } from './lib/supabase';
-import { SUBJECTS_BY_SERIES } from './lib/seriesSubjects';
-import {
-  LITERARY_SERIES,
-  LV1_OPTIONS,
-  LV2_OPTIONS,
-  type Annale,
-  type AudioLesson,
-  type Course,
-  type FlashcardDeck,
-  type LV1,
-  type LV2,
-  type Quiz,
-  type Serie,
-  type UserProfile
-} from './types';
-import { TaniaChat } from './components/TaniaChat';
-import { AdminDashboard } from './components/AdminDashboard';
-import { LiteraryTrackOnboarding } from './components/LiteraryTrackOnboarding';
-import { ThemeToggle } from './components/ThemeToggle';
-import { AudioProvider } from './contexts/AudioContext';
-import { AudioHub } from './components/AudioHub';
-import { MiniAudioPlayer } from './components/MiniAudioPlayer';
+import React, { useEffect, useState } from "react";
+import { extractCourseFromPdf } from "../lib/ai";
+import { supabase } from "../lib/supabase";
 
-type SectionId =
-  | 'dashboard'
-  | 'courses'
-  | 'literary_track'
-  | 'audio'
-  | 'annales'
-  | 'quizzes'
-  | 'flashcards'
-  | 'tania'
-  | 'account'
-  | 'admin';
+const SERIES_LIST = ["S1", "S2", "S3", "L1", "L2", "L'1", "G", "T"];
 
-const SERIES_LIST: Serie[] = ['S1', 'S2', 'S3', 'L1', 'L2', "L'1", 'G', 'T'];
-
-const KEY_SUBJECTS_BY_SERIE: Record<Serie, string[]> = {
-  S1: ['Mathématiques', 'Physique-Chimie', 'SVT'],
-  S2: ['Mathématiques', 'Physique-Chimie', 'SVT'],
-  S3: ['Mathématiques', 'Physique-Chimie', 'Sciences de l’Ingénieur'],
-  L1: ['Philosophie', 'Français', 'Histoire-Géographie'],
-  L2: ['Philosophie', 'Français', 'Histoire-Géographie'],
-  "L'1": ['Philosophie', 'Français', 'Anglais'],
-  G: ['Économie', 'Comptabilité', 'Gestion'],
-  T: ['Mathématiques', 'Physique-Chimie', 'Philosophie']
-};
-
-const REVISION_TABS: {
-  id: Extract<SectionId, 'courses' | 'annales' | 'quizzes' | 'flashcards'>;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: 'courses', label: 'Cours', icon: BookOpen },
-  { id: 'annales', label: 'Annales', icon: FileCheck2 },
-  { id: 'quizzes', label: 'Quiz', icon: BrainCircuit },
-  { id: 'flashcards', label: 'Flashcards', icon: Layers }
+const SUBJECTS_LIST = [
+  "Mathématiques",
+  "Physique-Chimie",
+  "SVT",
+  "Philosophie",
+  "Français",
+  "Histoire-Géographie",
+  "Anglais",
+  "Espagnol",
+  "Portugais",
+  "Arabe",
+  "Économie",
+  "Comptabilité",
+  "Gestion",
+  "Éducation civique / ECM",
+  "Informatique",
 ];
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+type AdminTab = "courses" | "quiz" | "annales" | "flashcards" | "audio";
+type AudioKind = "music" | "podcast";
+
+interface AdminDashboardProps {
+  courses?: unknown[];
+  audios?: unknown[];
+  annales?: unknown[];
+  quizzes?: unknown[];
+  flashcards?: unknown[];
+  onRefresh?: () => void;
+  [key: string]: unknown;
 }
 
-function isLiterarySerie(serie?: string): boolean {
-  return (
-    serie === 'L1' ||
-    serie === 'L1A' ||
-    serie === 'L1B' ||
-    serie === "L'1" ||
-    serie === 'L2'
-  );
+interface GeneratedQuizItem {
+  question: string;
+  options: string[];
+  correctIndex?: number;
+  answer?: string;
+  explanation?: string;
 }
 
-function matchesSerie(item: { serie?: string; series?: string[] }, targetSerie: Serie): boolean {
-  if (Array.isArray(item.series) && item.series.length > 0) {
-    return item.series.includes(targetSerie);
-  }
-  return item.serie === targetSerie;
+interface GeneratedFlashcardItem {
+  front: string;
+  back: string;
 }
 
-function belongsToSubject(courseSubject: string, targetSubject: string): boolean {
-  const a = courseSubject.toLowerCase().trim();
-  const b = targetSubject.toLowerCase().trim();
-  if (a === b || a.includes(b) || b.includes(a)) return true;
-  if (b.includes('svt') && (a.includes('sciences de la vie') || a.includes('svt'))) return true;
-  if (b.includes('philo') && a.includes('philosophie')) return true;
-  if (
-    b.includes('histoire') &&
-    (a.includes('histoire') || a.includes('géographie') || a.includes('geographie'))
-  ) {
-    return true;
-  }
-  if (
-    b.includes('gestion') &&
-    (a.includes('gestion') || a.includes('comptabilité') || a.includes('comptabilite'))
-  ) {
-    return true;
-  }
-  return false;
+interface CourseRow {
+  id: string;
+  title?: string;
+  chapter?: string;
+  summary?: string;
+  content?: string;
+  subject?: string;
+  series?: string[];
+  order_num?: number;
 }
 
-function getAllowedSubjectsForProfile(
-  serie: Serie,
-  profile: UserProfile | null
-): string[] {
-  const base = SUBJECTS_BY_SERIES[serie] || ['Mathématiques', 'Physique-Chimie', 'SVT'];
-  if (!profile || profile.role === 'admin' || !isLiterarySerie(serie)) {
-    return base;
+interface QuizRow {
+  id: string;
+  title?: string;
+  subject?: string;
+  series?: string[];
+  questions?: unknown;
+}
+
+interface AnnaleRow {
+  id: string;
+  title?: string;
+  year?: number;
+  subject?: string;
+  series?: string[];
+  content?: string;
+  correction?: string;
+  subject_content?: string;
+  correction_content?: string;
+}
+
+interface DeckRow {
+  id: string;
+  title?: string;
+  subject?: string;
+  series?: string[];
+}
+
+interface AudioRow {
+  id: string;
+  title?: string;
+  kind?: AudioKind;
+  category?: string;
+  audio_url?: string;
+  subject?: string;
+  series?: string[];
+  duration_sec?: number | null;
+}
+
+function stripCodeFences(raw: string): string {
+  return raw
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+}
+
+function tryParseObject(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(stripCodeFences(raw));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
   }
+}
 
-  const p = profile as UserProfile & {
-    classical_option?: string | null;
-    l2_option?: string | null;
-    include_greek_in_l1a?: boolean | null;
-  };
+function pickNonEmptyString(...values: unknown[]): string {
+  for (const v of values) {
+    if (typeof v === "string" && v.trim().length > 0) {
+      return v.trim();
+    }
+  }
+  return "";
+}
 
-  const languagePool = [
-    'Anglais',
-    'Espagnol',
-    'Allemand',
-    'Arabe',
-    'Russe',
-    'Portugais',
-    'Italien',
-    'Latin',
-    'Grec'
-  ];
-
-  const chosenLanguages = new Set<string>();
-  if (p.lv1) chosenLanguages.add(p.lv1);
-  if (p.lv2) chosenLanguages.add(p.lv2);
-  if (p.classical_option) chosenLanguages.add(p.classical_option);
-  if (p.l2_option) chosenLanguages.add(p.l2_option);
-  if (p.include_greek_in_l1a) chosenLanguages.add('Grec');
-
-  if (chosenLanguages.size === 0) return base;
-
-  return base.filter((subj) => {
-    const isLangSubject = languagePool.some((lang) => belongsToSubject(subj, lang));
-    if (!isLangSubject) return true;
-    return Array.from(chosenLanguages).some((lang) => belongsToSubject(subj, lang));
+function readAudioDuration(file: File): Promise<number> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const el = new Audio();
+    el.preload = "metadata";
+    el.onloadedmetadata = () => {
+      const dur = Number.isFinite(el.duration) ? Math.round(el.duration) : 0;
+      URL.revokeObjectURL(url);
+      resolve(dur);
+    };
+    el.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(0);
+    };
+    el.src = url;
   });
 }
 
-function matchesStudentCurriculum(
-  item: { subject?: string; serie?: string; series?: string[] },
-  effectiveSerie: Serie,
-  allowedSubjects: string[],
-  isAdmin: boolean
-): boolean {
-  if (!matchesSerie(item, effectiveSerie)) return false;
-  if (isAdmin) return true;
-  const subj = (item.subject || '').trim();
-  if (!subj) return false;
-  return allowedSubjects.some((allowed) => belongsToSubject(subj, allowed));
-}
+export function AdminDashboard(props: AdminDashboardProps) {
+  const [activeTab, setActiveTab] = useState<AdminTab>("courses");
 
-function getAnnaleSubjectText(an: Annale): string {
-  const extra = an as Annale & {
-    content?: string;
-    enonce?: string;
-    subject_text?: string;
-  };
-  return (
-    an.subject_content ||
-    extra.content ||
-    extra.enonce ||
-    extra.subject_text ||
-    'Contenu du sujet non renseigné.'
-  );
-}
+  // --- Bloc Cours ---
+  const [selectedSeries, setSelectedSeries] = useState<string[]>(["S1"]);
+  const [selectedSubject, setSelectedSubject] = useState("Mathématiques");
+  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [chapter, setChapter] = useState("");
+  const [orderNum, setOrderNum] = useState(1);
+  const [shortSummary, setShortSummary] = useState("");
+  const [detailedContent, setDetailedContent] = useState("");
 
-function getAnnaleCorrectionText(an: Annale): string {
-  const extra = an as Annale & {
-    correction?: string;
-    corrige?: string;
-  };
-  return (
-    an.correction_content ||
-    extra.correction ||
-    extra.corrige ||
-    'Corrigé non renseigné.'
-  );
-}
+  const [isExtractingPdf, setIsExtractingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-function AuthenticatedAppShell({
-  profile,
-  courses,
-  audios,
-  annales,
-  quizzes,
-  flashcards,
-  selectedSerie,
-  setSelectedSerie,
-  onRefreshData,
-  onSignOut
-}: {
-  profile: UserProfile | null;
-  courses: Course[];
-  audios: AudioLesson[];
-  annales: Annale[];
-  quizzes: Quiz[];
-  flashcards: FlashcardDeck[];
-  selectedSerie: Serie;
-  setSelectedSerie: React.Dispatch<React.SetStateAction<Serie>>;
-  onRefreshData: () => Promise<void>;
-  onSignOut: () => Promise<void>;
-}) {
-  const [section, setSection] = useState<SectionId>('dashboard');
-  const [navHistory, setNavHistory] = useState<SectionId[]>([]);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
+  // --- Bloc Génération IA : Quiz ---
+  const [editingQuizId, setEditingQuizId] = useState<string | null>(null);
+  const [quizTitle, setQuizTitle] = useState("");
+  const [quizCount, setQuizCount] = useState(5);
+  const [quizPreview, setQuizPreview] = useState("");
+  const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
+  const [isSavingQuiz, setIsSavingQuiz] = useState(false);
 
-  const [openSubject, setOpenSubject] = useState<string | null>(null);
-  const [openCourse, setOpenCourse] = useState<Course | null>(null);
+  // --- Bloc Génération IA : Annales ---
+  const [editingAnnaleId, setEditingAnnaleId] = useState<string | null>(null);
+  const [annaleTitle, setAnnaleTitle] = useState("");
+  const [annaleYear, setAnnaleYear] = useState(new Date().getFullYear());
+  const [annaleSubjectText, setAnnaleSubjectText] = useState("");
+  const [annaleCorrection, setAnnaleCorrection] = useState("");
+  const [isGeneratingAnnale, setIsGeneratingAnnale] = useState(false);
+  const [isSavingAnnale, setIsSavingAnnale] = useState(false);
 
-  const [activeQuizId, setActiveQuizId] = useState<string | null>(null);
-  const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
-  const [activeDeckId, setActiveDeckId] = useState<string | null>(null);
-  const [cardIndex, setCardIndex] = useState(0);
-  const [showBackCard, setShowBackCard] = useState(false);
+  // --- Bloc Génération IA : Flashcards ---
+  const [editingDeckId, setEditingDeckId] = useState<string | null>(null);
+  const [deckTitle, setDeckTitle] = useState("");
+  const [cardsCount, setCardsCount] = useState(8);
+  const [flashcardsPreview, setFlashcardsPreview] = useState("");
+  const [isGeneratingCards, setIsGeneratingCards] = useState(false);
+  const [isSavingCards, setIsSavingCards] = useState(false);
 
-  const [editMode, setEditMode] = useState(false);
-  const [editFirstName, setEditFirstName] = useState(profile?.first_name || '');
-  const [editLastName, setEditLastName] = useState(profile?.last_name || '');
-  const [editPhone, setEditPhone] = useState(profile?.phone || '');
-  const [editSerie, setEditSerie] = useState<Serie>(profile?.serie || 'S1');
-  const [editLv1, setEditLv1] = useState<LV1>((profile?.lv1 as LV1) || 'Anglais');
-  const [editLv2, setEditLv2] = useState<LV2>((profile?.lv2 as LV2) || 'Espagnol');
-  const [savingProfile, setSavingProfile] = useState(false);
+  // --- Bloc Audio : Musique & Podcast ---
+  const [audioKind, setAudioKind] = useState<AudioKind>("podcast");
+  const [audioTitle, setAudioTitle] = useState("");
+  const [audioFile, setAudioFile] = useState<File null |>(null);
+  const [audioDuration, setAudioDuration] = useState(0);
+  const [isUploadingAudio, setIsUploadingAudio] = useState(false);
 
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  // --- Listes + sélection multiple ---
+  const [coursesList, setCoursesList] = useState<CourseRow[]>([]);
+  const [quizzesList, setQuizzesList] = useState<QuizRow[]>([]);
+  const [annalesList, setAnnalesList] = useState<AnnaleRow[]>([]);
+  const [decksList, setDecksList] = useState<DeckRow[]>([]);
+  const [audiosList, setAudiosList] = useState<AudioRow[]>([]);
 
-  const isAdmin = profile?.role === 'admin';
-  const effectiveSerie: Serie = isAdmin ? selectedSerie : profile?.serie || selectedSerie;
+  const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>([]);
+  const [selectedQuizIds, setSelectedQuizIds] = useState<string[]>([]);
+  const [selectedAnnaleIds, setSelectedAnnaleIds] = useState<string[]>([]);
+  const [selectedDeckIds, setSelectedDeckIds] = useState<string[]>([]);
+  const [selectedAudioIds, setSelectedAudioIds] = useState<string[]>([]);
+  const [isLoadingLists, setIsLoadingLists] = useState(false);
 
-  const allowedSubjects = useMemo(
-    () => getAllowedSubjectsForProfile(effectiveSerie, profile),
-    [effectiveSerie, profile]
-  );
-
-  const showLiteraryTrack = useMemo(
-    () => isLiterarySerie(profile?.serie || effectiveSerie),
-    [profile?.serie, effectiveSerie]
-  );
-
-  const navigateTo = useCallback(
-    (nextSection: SectionId, options?: { subject?: string | null; course?: Course | null }) => {
-      setStatusNote(null);
-      if (options && 'subject' in options) {
-        setOpenSubject(options.subject ?? null);
-      }
-      if (options && 'course' in options) {
-        setOpenCourse(options.course ?? null);
-      }
-      if (nextSection !== section) {
-        setNavHistory((prev) => [...prev, section]);
-        setSection(nextSection);
-      }
-    },
-    [section]
-  );
-
-  const handleGoBack = useCallback(() => {
-    setStatusNote(null);
-
-    if (section === 'courses') {
-      if (openCourse) {
-        setOpenCourse(null);
-        return;
-      }
-      if (openSubject) {
-        setOpenSubject(null);
-        return;
-      }
+  async function loadAllContents() {
+    setIsLoadingLists(true);
+    try {
+      const [cRes, qRes, aRes, dRes, auRes] = await Promise.all([
+        supabase.from("courses").select("*").order("id", { ascending: false }),
+        supabase.from("quizzes").select("*").order("id", { ascending: false }),
+        supabase.from("annales").select("*").order("id", { ascending: false }),
+        supabase.from("flashcard_decks").select("*").order("id", { ascending: false }),
+        supabase.from("audios").select("*").order("id", { ascending: false }),
+      ]);
+      if (!cRes.error && Array.isArray(cRes.data)) setCoursesList(cRes.data as CourseRow[]);
+      if (!qRes.error && Array.isArray(qRes.data)) setQuizzesList(qRes.data as QuizRow[]);
+      if (!aRes.error && Array.isArray(aRes.data)) setAnnalesList(aRes.data as AnnaleRow[]);
+      if (!dRes.error && Array.isArray(dRes.data)) setDecksList(dRes.data as DeckRow[]);
+      if (!auRes.error && Array.isArray(auRes.data)) setAudiosList(auRes.data as AudioRow[]);
+    } finally {
+      setIsLoadingLists(false);
     }
-
-    if (activeQuizId) {
-      setActiveQuizId(null);
-      setQuizAnswers({});
-      return;
-    }
-
-    if (activeDeckId) {
-      setActiveDeckId(null);
-      setCardIndex(0);
-      setShowBackCard(false);
-      return;
-    }
-
-    setNavHistory((prev) => {
-      if (prev.length === 0) {
-        setSection('dashboard');
-        return [];
-      }
-      const nextStack = [...prev];
-      const previousSection = nextStack.pop() || 'dashboard';
-      setSection(previousSection);
-      return nextStack;
-    });
-  }, [section, openCourse, openSubject, activeQuizId, activeDeckId]);
+  }
 
   useEffect(() => {
-    if (profile) {
-      setEditFirstName(profile.first_name || '');
-      setEditLastName(profile.last_name || '');
-      setEditPhone(profile.phone || '');
-      setEditSerie(profile.serie || 'S1');
-      setEditLv1((profile.lv1 as LV1) || 'Anglais');
-      setEditLv2((profile.lv2 as LV2) || 'Espagnol');
-    }
-  }, [profile]);
-
-  useEffect(() => {
-    const handler = (e: Event) => {
-      e.preventDefault();
-      setInstallPrompt(e as BeforeInstallPromptEvent);
-    };
-    window.addEventListener('beforeinstallprompt', handler);
-    return () => window.removeEventListener('beforeinstallprompt', handler);
+    void loadAllContents();
   }, []);
 
-  const handleInstallClick = async () => {
-    if (!installPrompt) return;
-    await installPrompt.prompt();
-    await installPrompt.userChoice;
-    setInstallPrompt(null);
-  };
+  function toggleSelection(id: string, current: string[], setter: (ids: string[]) => void) {
+    setter(current.includes(id) ? current.filter((x) => x !== id) : [...current, id]);
+  }
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile) return;
-    setSavingProfile(true);
-    setStatusNote(null);
-    try {
-      const isLiterary = LITERARY_SERIES.includes(editSerie);
-      const { error } = await supabase
-        .from('profiles')
-        .update({
-          first_name: editFirstName.trim(),
-          last_name: editLastName.trim(),
-          phone: editPhone.trim() || null,
-          serie: editSerie,
-          lv1: isLiterary ? editLv1 : null,
-          lv2: isLiterary ? editLv2 : null,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', profile.id);
-      if (error) throw error;
-      await onRefreshData();
-      setEditMode(false);
-      setStatusNote('Profil mis à jour avec succès.');
-    } catch (err) {
-      setStatusNote(err instanceof Error ? err.message : 'Impossible de mettre à jour le profil.');
-    } finally {
-      setSavingProfile(false);
+  function toggleSelectAll(allIds: string[], current: string[], setter: (ids: string[]) => void) {
+    setter(current.length === allIds.length ? [] : allIds);
+  }
+
+  function toggleSeries(serie: string) {
+    setSelectedSeries((prev) => {
+      if (prev.includes(serie)) {
+        return prev.length > 1 ? prev.filter((s) => s !== serie) : prev;
+      }
+      return [...prev, serie];
+    });
+  }
+
+  function selectAllSeries() {
+    setSelectedSeries([...SERIES_LIST]);
+  }
+
+  async function invokeAdminAi(body: Record<string, unknown>) {
+    const { data, error } = await supabase.functions.invoke("admin-ai", { body });
+    if (error) {
+      throw new Error(error.message || "Erreur lors de l'appel à admin-ai.");
     }
-  };
+    const root = (data || {}) as Record<string, unknown>;
+    const nested =
+      (root.course && typeof root.course === "object"
+        ? (root.course as Record<string, unknown>)
+        : null) ||
+      (root.data && typeof root.data === "object"
+        ? (root.data as Record<string, unknown>)
+        : null);
+    return nested ? { ...nested, ...root } : root;
+  }
 
-  const serieCourses = useMemo(
-    () =>
-      courses.filter((c) =>
-        matchesStudentCurriculum(
-          c as Course & { series?: string[] },
-          effectiveSerie,
-          allowedSubjects,
-          isAdmin
+  // --- Handlers Cours ---
+  async function handlePdfUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setPdfError(null);
+    setStatusMessage(null);
+    setIsExtractingPdf(true);
+
+    try {
+      const extracted = await extractCourseFromPdf({
+        file,
+        series: selectedSeries.join(", "),
+        subject: selectedSubject,
+      });
+
+      const ext = extracted as {
+        title?: string;
+        titre?: string;
+        chapter?: string;
+        chapitre?: string;
+        summary?: string;
+        resume_court?: string;
+        content?: string;
+        contenu_detaille?: string;
+        subject_content?: string;
+        raw?: Record<string, unknown>;
+      };
+
+      const raw = ext.raw && typeof ext.raw === "object" ? ext.raw : {};
+      const cleanFileName = file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim();
+
+      setTitle(pickNonEmptyString(ext.title, ext.titre, raw.title, raw.titre, cleanFileName));
+      setChapter(pickNonEmptyString(ext.chapter, ext.chapitre, raw.chapter, raw.chapitre));
+      setShortSummary(
+        pickNonEmptyString(ext.summary, ext.resume_court, raw.summary, raw.resume_court)
+      );
+      setDetailedContent(
+        pickNonEmptyString(
+          ext.content,
+          ext.contenu_detaille,
+          ext.subject_content,
+          raw.content,
+          raw.contenu_detaille,
+          raw.subject_content
         )
-      ),
-    [courses, effectiveSerie, allowedSubjects, isAdmin]
-  );
+      );
+      setStatusMessage("PDF extrait avec succès. Vérifie puis enregistre.");
+    } catch (err) {
+      const rawMsg =
+        err instanceof Error ? err.message : "Échec de l'extraction du PDF.";
+      setPdfError(
+        rawMsg.includes("Failed to send a request to the Edge Function")
+          ? "Failed to send a request to the Edge Function — vérifie CORS, le déploiement de admin-ai et le secret GEMINI_API_KEY sur Supabase."
+          : rawMsg
+      );
+    } finally {
+      setIsExtractingPdf(false);
+      e.target.value = "";
+    }
+  }
 
-  const allSubjectsForSerie = useMemo(() => {
-    const extraSubjects = serieCourses
-      .map((c) => c.subject?.trim())
-      .filter(
-        (subj): subj is string =>
-          Boolean(subj) && !allowedSubjects.some((b) => belongsToSubject(subj, b))
+  async function handleSaveCourse(e: React.FormEvent) {
+    e.preventDefault();
+    setPdfError(null);
+    setStatusMessage(null);
+
+    if (!title.trim() || !detailedContent.trim()) {
+      setPdfError("Ajoute au moins un titre et le contenu du cours.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const payload: Record<string, unknown> = {
+        title: title.trim(),
+        chapter: chapter.trim(),
+        summary: shortSummary.trim(),
+        content: detailedContent.trim(),
+        subject: selectedSubject,
+        series: selectedSeries,
+        order_num: Number(orderNum) || 1,
+        published: true,
+      };
+
+      const query = editingCourseId
+        ? supabase.from("courses").update(payload).eq("id", editingCourseId)
+        : supabase.from("courses").insert(payload);
+
+      const { error } = await query;
+
+      if (error) {
+        const msg = error.message || "";
+        const missingColMatch = msg.match(/column "([^"]+)"/i);
+        if (missingColMatch) {
+          const fallbackPayload: Record<string, unknown> = {
+            title: title.trim(),
+            chapter: chapter.trim(),
+            summary: shortSummary.trim(),
+            content: detailedContent.trim(),
+            subject: selectedSubject,
+            series: selectedSeries,
+          };
+          const retry = editingCourseId
+            ? await supabase.from("courses").update(fallbackPayload).eq("id", editingCourseId)
+            : await supabase.from("courses").insert(fallbackPayload);
+          if (retry.error) throw retry.error;
+        } else {
+          throw error;
+        }
+      }
+
+      setEditingCourseId(null);
+      setStatusMessage(
+        `Cours enregistré dans courses pour les séries : ${selectedSeries.join(", ")}.`
+      );
+      await loadAllContents();
+      props.onRefresh?.();
+    } catch (err) {
+      setPdfError(
+        err instanceof Error ? err.message : "Erreur lors de l'enregistrement."
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function startEditCourse(row: CourseRow) {
+    setEditingCourseId(row.id);
+    setTitle(row.title || "");
+    setChapter(row.chapter || "");
+    setOrderNum(Number(row.order_num) || 1);
+    setShortSummary(row.summary || "");
+    setDetailedContent(row.content || "");
+    if (row.subject) setSelectedSubject(row.subject);
+    if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
+    setActiveTab("courses");
+  }
+
+  async function deleteCourses(ids: string[]) {
+    if (ids.length === 0) return;
+    const { error } = await supabase.from("courses").delete().in("id", ids);
+    if (error) {
+      setPdfError(error.message);
+      return;
+    }
+    setSelectedCourseIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (editingCourseId && ids.includes(editingCourseId)) setEditingCourseId(null);
+    setStatusMessage(`${ids.length} cours supprimé(s).`);
+    await loadAllContents();
+    props.onRefresh?.();
+  }
+
+  // --- Handler Quiz IA ---
+  async function handleGenerateQuiz() {
+    setPdfError(null);
+    setStatusMessage(null);
+    if (!quizTitle.trim()) {
+      setPdfError("Saisis le titre du cours pour générer le quiz.");
+      return;
+    }
+    setIsGeneratingQuiz(true);
+    try {
+      const data = await invokeAdminAi({
+        action: "generate_quiz",
+        series: selectedSeries,
+        subject: selectedSubject,
+        title: quizTitle.trim(),
+        questions_count: quizCount,
+        text: detailedContent.trim() || shortSummary.trim() || quizTitle.trim(),
+      });
+
+      const questions = Array.isArray(data.questions)
+        ? data.questions
+        : Array.isArray(data.quiz)
+          ? data.quiz
+          : [];
+
+      const formatted = JSON.stringify(
+        {
+          title: pickNonEmptyString(data.title, `Quiz — ${quizTitle.trim()}`),
+          questions,
+        },
+        null,
+        2
+      );
+      setQuizPreview(formatted);
+      setStatusMessage("Quiz généré par l'IA. Vérifie puis enregistre.");
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Erreur génération quiz.");
+    } finally {
+      setIsGeneratingQuiz(false);
+    }
+  }
+
+  async function handleSaveQuiz(e: React.FormEvent) {
+    e.preventDefault();
+    setPdfError(null);
+    setStatusMessage(null);
+    if (!quizTitle.trim() || !quizPreview.trim()) {
+      setPdfError("Génère ou renseigne le quiz avant d'enregistrer.");
+      return;
+    }
+    setIsSavingQuiz(true);
+    try {
+      const parsed = tryParseObject(quizPreview);
+      const questions: GeneratedQuizItem[] = Array.isArray(parsed?.questions)
+        ? (parsed?.questions as GeneratedQuizItem[])
+        : [];
+
+      const payload = {
+        title: String(parsed?.title || quizTitle.trim()),
+        subject: selectedSubject,
+        series: selectedSeries,
+        questions: questions.length > 0 ? questions : quizPreview.trim(),
+      };
+
+      const { error } = editingQuizId
+        ? await supabase.from("quizzes").update(payload).eq("id", editingQuizId)
+        : await supabase.from("quizzes").insert(payload);
+      if (error) throw error;
+
+      setEditingQuizId(null);
+      setStatusMessage("Quiz enregistré dans Supabase.");
+      await loadAllContents();
+      props.onRefresh?.();
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Erreur sauvegarde quiz.");
+    } finally {
+      setIsSavingQuiz(false);
+    }
+  }
+
+  function startEditQuiz(row: QuizRow) {
+    setEditingQuizId(row.id);
+    setQuizTitle(row.title || "");
+    if (row.subject) setSelectedSubject(row.subject);
+    if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
+    setQuizPreview(
+      typeof row.questions === "string"
+        ? row.questions
+        : JSON.stringify({ title: row.title || "", questions: row.questions || [] }, null, 2)
+    );
+    setActiveTab("quiz");
+  }
+
+  async function deleteQuizzes(ids: string[]) {
+    if (ids.length === 0) return;
+    const { error } = await supabase.from("quizzes").delete().in("id", ids);
+    if (error) {
+      setPdfError(error.message);
+      return;
+    }
+    setSelectedQuizIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (editingQuizId && ids.includes(editingQuizId)) setEditingQuizId(null);
+    setStatusMessage(`${ids.length} quiz supprimé(s).`);
+    await loadAllContents();
+    props.onRefresh?.();
+  }
+
+  // --- Handler Annales IA ---
+  async function handleGenerateAnnale() {
+    setPdfError(null);
+    setStatusMessage(null);
+    if (!annaleTitle.trim()) {
+      setPdfError("Saisis le titre ou thème de l'annale.");
+      return;
+    }
+    setIsGeneratingAnnale(true);
+    try {
+      const data = await invokeAdminAi({
+        action: "generate_annale",
+        series: selectedSeries,
+        subject: selectedSubject,
+        title: annaleTitle.trim(),
+        year: annaleYear,
+        text: detailedContent.trim() || shortSummary.trim() || annaleTitle.trim(),
+      });
+
+      const subjectText = pickNonEmptyString(
+        data.subject_content,
+        data.enonce,
+        data.content
+      );
+      const correctionText = pickNonEmptyString(
+        data.correction_content,
+        data.correction,
+        data.corrige
       );
 
-    return Array.from(new Set([...allowedSubjects, ...extraSubjects]));
-  }, [allowedSubjects, serieCourses]);
-
-  const coursesForOpenSubject = useMemo(() => {
-    if (!openSubject) return [];
-    return serieCourses.filter((c) => belongsToSubject(c.subject, openSubject));
-  }, [serieCourses, openSubject]);
-
-  const filteredAudios = useMemo(
-    () => audios.filter((a) => !a.serie || a.serie === effectiveSerie),
-    [audios, effectiveSerie]
-  );
-
-  const filteredAnnales = useMemo(
-    () =>
-      annales.filter((an) =>
-        matchesStudentCurriculum(
-          an as Annale & { series?: string[] },
-          effectiveSerie,
-          allowedSubjects,
-          isAdmin
-        )
-      ),
-    [annales, effectiveSerie, allowedSubjects, isAdmin]
-  );
-
-  const filteredQuizzes = useMemo(
-    () =>
-      quizzes.filter((q) =>
-        matchesStudentCurriculum(
-          q as Quiz & { series?: string[] },
-          effectiveSerie,
-          allowedSubjects,
-          isAdmin
-        )
-      ),
-    [quizzes, effectiveSerie, allowedSubjects, isAdmin]
-  );
-
-  const filteredFlashcards = useMemo(
-    () =>
-      flashcards.filter((f) =>
-        matchesStudentCurriculum(
-          f as FlashcardDeck & { series?: string[] },
-          effectiveSerie,
-          allowedSubjects,
-          isAdmin
-        )
-      ),
-    [flashcards, effectiveSerie, allowedSubjects, isAdmin]
-  );
-
-  const isRevisionSection =
-    section === 'courses' ||
-    section === 'annales' ||
-    section === 'quizzes' ||
-    section === 'flashcards';
-  const isMobileChatView = section === 'tania';
-  const showFixedBackBar = section !== 'dashboard' && !isMobileChatView;
-  const keySubjects = KEY_SUBJECTS_BY_SERIE[effectiveSerie] || [
-    'Mathématiques',
-    'Physique-Chimie',
-    'SVT'
-  ];
-
-  const activeQuiz = filteredQuizzes.find((q) => q.id === activeQuizId) || null;
-  const activeDeck = filteredFlashcards.find((d) => d.id === activeDeckId) || null;
-
-  const mobileNavItems: {
-    id: SectionId;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }[] = [
-    { id: 'dashboard', label: 'Accueil', icon: LayoutDashboard },
-    { id: 'courses', label: 'Réviser', icon: BookOpen },
-    { id: 'tania', label: 'Tania', icon: Sparkles },
-    { id: 'account', label: 'Compte', icon: User }
-  ];
-
-  if (isAdmin) {
-    mobileNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
+      setAnnaleSubjectText(subjectText);
+      setAnnaleCorrection(correctionText);
+      setStatusMessage("Annale générée par l'IA. Vérifie puis enregistre.");
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Erreur génération annale.");
+    } finally {
+      setIsGeneratingAnnale(false);
+    }
   }
 
-  const desktopNavItems: {
-    id: SectionId;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }[] = [
-    { id: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
-    { id: 'courses', label: 'Cours', icon: BookOpen },
-    ...(showLiteraryTrack
-      ? [
-          {
-            id: 'literary_track' as SectionId,
-            label: 'Parcours Littéraire',
-            icon: GraduationCap
-          }
-        ]
-      : []),
-    { id: 'audio', label: 'Mon Bac Audio', icon: Headphones },
-    { id: 'annales', label: 'Annales', icon: FileCheck2 },
-    { id: 'quizzes', label: 'Quiz', icon: BrainCircuit },
-    { id: 'flashcards', label: 'Flashcards', icon: Layers },
-    { id: 'tania', label: 'Tania IA', icon: Sparkles },
-    { id: 'account', label: 'Compte', icon: User }
-  ];
+  async function handleSaveAnnale(e: React.FormEvent) {
+    e.preventDefault();
+    setPdfError(null);
+    setStatusMessage(null);
+    if (!annaleTitle.trim() || !annaleSubjectText.trim()) {
+      setPdfError("Renseigne le titre et l'énoncé de l'annale.");
+      return;
+    }
+    setIsSavingAnnale(true);
+    try {
+      const payload = {
+        title: annaleTitle.trim(),
+        year: Number(annaleYear) || new Date().getFullYear(),
+        subject: selectedSubject,
+        series: selectedSeries,
+        content: annaleSubjectText.trim(),
+        correction: annaleCorrection.trim(),
+        subject_content: annaleSubjectText.trim(),
+        correction_content: annaleCorrection.trim(),
+      };
 
-  if (isAdmin) {
-    desktopNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
+      const { error } = editingAnnaleId
+        ? await supabase.from("annales").update(payload).eq("id", editingAnnaleId)
+        : await supabase.from("annales").insert(payload);
+      if (error) throw error;
+
+      setEditingAnnaleId(null);
+      setStatusMessage("Annale enregistrée dans Supabase.");
+      await loadAllContents();
+      props.onRefresh?.();
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Erreur sauvegarde annale.");
+    } finally {
+      setIsSavingAnnale(false);
+    }
+  }
+
+  function startEditAnnale(row: AnnaleRow) {
+    setEditingAnnaleId(row.id);
+    setAnnaleTitle(row.title || "");
+    setAnnaleYear(Number(row.year) || new Date().getFullYear());
+    setAnnaleSubjectText(pickNonEmptyString(row.subject_content, row.content));
+    setAnnaleCorrection(pickNonEmptyString(row.correction_content, row.correction));
+    if (row.subject) setSelectedSubject(row.subject);
+    if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
+    setActiveTab("annales");
+  }
+
+  async function deleteAnnales(ids: string[]) {
+    if (ids.length === 0) return;
+    const { error } = await supabase.from("annales").delete().in("id", ids);
+    if (error) {
+      setPdfError(error.message);
+      return;
+    }
+    setSelectedAnnaleIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (editingAnnaleId && ids.includes(editingAnnaleId)) setEditingAnnaleId(null);
+    setStatusMessage(`${ids.length} annale(s) supprimée(s).`);
+    await loadAllContents();
+    props.onRefresh?.();
+  }
+
+  // --- Handler Flashcards IA ---
+  async function handleGenerateFlashcards() {
+    setPdfError(null);
+    setStatusMessage(null);
+    if (!deckTitle.trim()) {
+      setPdfError("Saisis le titre du cours pour générer les flashcards.");
+      return;
+    }
+    setIsGeneratingCards(true);
+    try {
+      const data = await invokeAdminAi({
+        action: "generate_flashcards",
+        series: selectedSeries,
+        subject: selectedSubject,
+        title: deckTitle.trim(),
+        cards_count: cardsCount,
+        text: detailedContent.trim() || shortSummary.trim() || deckTitle.trim(),
+      });
+
+      const cards = Array.isArray(data.flashcards)
+        ? data.flashcards
+        : Array.isArray(data.cards)
+          ? data.cards
+          : [];
+
+      const formatted = JSON.stringify(
+        {
+          title: pickNonEmptyString(data.title, `Flashcards — ${deckTitle.trim()}`),
+          cards,
+        },
+        null,
+        2
+      );
+      setFlashcardsPreview(formatted);
+      setStatusMessage("Flashcards générées par l'IA. Vérifie puis enregistre.");
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Erreur génération flashcards.");
+    } finally {
+      setIsGeneratingCards(false);
+    }
+  }
+
+  async function handleSaveFlashcards(e: React.FormEvent) {
+    e.preventDefault();
+    setPdfError(null);
+    setStatusMessage(null);
+    if (!deckTitle.trim() || !flashcardsPreview.trim()) {
+      setPdfError("Génère ou renseigne les flashcards avant d'enregistrer.");
+      return;
+    }
+    setIsSavingCards(true);
+    try {
+      const parsed = tryParseObject(flashcardsPreview);
+      const cards: GeneratedFlashcardItem[] = Array.isArray(parsed?.cards)
+        ? (parsed?.cards as GeneratedFlashcardItem[])
+        : [];
+
+      let deckId = editingDeckId;
+      if (deckId) {
+        const { error: updErr } = await supabase
+          .from("flashcard_decks")
+          .update({
+            title: String(parsed?.title || deckTitle.trim()),
+            subject: selectedSubject,
+            series: selectedSeries,
+          })
+          .eq("id", deckId);
+        if (updErr) throw updErr;
+        await supabase.from("flashcards").delete().eq("deck_id", deckId);
+      } else {
+        const { data: deck, error: deckError } = await supabase
+          .from("flashcard_decks")
+          .insert({
+            title: String(parsed?.title || deckTitle.trim()),
+            subject: selectedSubject,
+            series: selectedSeries,
+          })
+          .select("id")
+          .single();
+        if (deckError) throw deckError;
+        deckId = deck?.id || null;
+      }
+
+      if (deckId && cards.length > 0) {
+        const rows = cards
+          .filter((c) => c?.front && c?.back)
+          .map((c, idx) => ({
+            deck_id: deckId,
+            front: String(c.front).trim(),
+            back: String(c.back).trim(),
+            order_num: idx + 1,
+          }));
+        if (rows.length > 0) {
+          const { error: cardsError } = await supabase.from("flashcards").insert(rows);
+          if (cardsError) throw cardsError;
+        }
+      }
+
+      setEditingDeckId(null);
+      setStatusMessage("Deck de flashcards enregistré dans Supabase.");
+      await loadAllContents();
+      props.onRefresh?.();
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Erreur sauvegarde flashcards.");
+    } finally {
+      setIsSavingCards(false);
+    }
+  }
+
+  async function startEditDeck(row: DeckRow) {
+    setEditingDeckId(row.id);
+    setDeckTitle(row.title || "");
+    if (row.subject) setSelectedSubject(row.subject);
+    if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
+    const { data: cards } = await supabase
+      .from("flashcards")
+      .select("front,back")
+      .eq("deck_id", row.id)
+      .order("order_num", { ascending: true });
+    setFlashcardsPreview(
+      JSON.stringify({ title: row.title || "", cards: cards || [] }, null, 2)
+    );
+    setActiveTab("flashcards");
+  }
+
+  async function deleteDecks(ids: string[]) {
+    if (ids.length === 0) return;
+    await supabase.from("flashcards").delete().in("deck_id", ids);
+    const { error } = await supabase.from("flashcard_decks").delete().in("id", ids);
+    if (error) {
+      setPdfError(error.message);
+      return;
+    }
+    setSelectedDeckIds((prev) => prev.filter((id) => !ids.includes(id)));
+    if (editingDeckId && ids.includes(editingDeckId)) setEditingDeckId(null);
+    setStatusMessage(`${ids.length} deck(s) supprimé(s).`);
+    await loadAllContents();
+    props.onRefresh?.();
+  }
+
+  // --- Handler Audio (Music / Podcast) ---
+  async function handleAudioFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] || null;
+    setAudioFile(file);
+    if (file) {
+      const dur = await readAudioDuration(file);
+      setAudioDuration(dur);
+    } else {
+      setAudioDuration(0);
+    }
+  }
+
+  async function handleSaveAudio(e: React.FormEvent) {
+    e.preventDefault();
+    setPdfError(null);
+    setStatusMessage(null);
+
+    if (!audioTitle.trim() || !audioFile) {
+      setPdfError("Ajoute un titre et sélectionne un fichier audio.");
+      return;
+    }
+
+    setIsUploadingAudio(true);
+    try {
+      const rawExt = audioFile.name.split(".").pop()?.toLowerCase() || "mp3";
+      const safeExt = rawExt.replace(/[^a-z0-9]/g, "") || "mp3";
+      const storagePath = `${audioKind}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from("audios")
+        .upload(storagePath, audioFile, {
+          contentType: audioFile.type || "audio/mpeg",
+          upsert: false,
+        });
+      if (uploadError) throw uploadError;
+
+      const { data: pubData } = supabase.storage.from("audios").getPublicUrl(storagePath);
+      const audioUrl = pubData.publicUrl;
+
+      const fullPayload: Record<string, unknown> = {
+        title: audioTitle.trim(),
+        kind: audioKind,
+        category: audioKind,
+        audio_url: audioUrl,
+        subject: selectedSubject,
+        series: selectedSeries,
+        duration_sec: audioDuration || null,
+      };
+
+      const { error: insertError } = await supabase.from("audios").insert(fullPayload);
+      if (insertError) {
+        const fallbackPayload: Record<string, unknown> = {
+          title: audioTitle.trim(),
+          kind: audioKind,
+          audio_url: audioUrl,
+          subject: selectedSubject,
+          series: selectedSeries,
+        };
+        const retry = await supabase.from("audios").insert(fallbackPayload);
+        if (retry.error) throw retry.error;
+      }
+
+      setAudioTitle("");
+      setAudioFile(null);
+      setAudioDuration(0);
+      setStatusMessage(
+        `${audioKind === "podcast" ? "Podcast" : "Musique"} ajouté(e) à Mon Bac Audio.`
+      );
+      await loadAllContents();
+      props.onRefresh?.();
+    } catch (err) {
+      setPdfError(err instanceof Error ? err.message : "Erreur lors de l'ajout audio.");
+    } finally {
+      setIsUploadingAudio(false);
+    }
+  }
+
+  async function deleteAudios(ids: string[]) {
+    if (ids.length === 0) return;
+    const { error } = await supabase.from("audios").delete().in("id", ids);
+    if (error) {
+      setPdfError(error.message);
+      return;
+    }
+    setSelectedAudioIds((prev) => prev.filter((id) => !ids.includes(id)));
+    setStatusMessage(`${ids.length} audio(s) supprimé(s).`);
+    await loadAllContents();
+    props.onRefresh?.();
   }
 
   return (
-    <AudioProvider profile={profile}>
-      {section === 'audio' ? (
-        <>
-          <AudioHub
-            lessons={audios}
-            serie={effectiveSerie}
-            onBackToApp={handleGoBack}
-          />
-          <MiniAudioPlayer onOpenAudioHub={() => navigateTo('audio')} hasBottomNav={false} />
-        </>
-      ) : (
-        <div
-          className={`min-h-screen bg-slate-950 text-slate-100 ${
-            isMobileChatView ? 'pb-16 sm:pb-16' : 'pb-28 sm:pb-16'
-          }`}
-        >
-          <header
-            className={`${
-              isMobileChatView ? 'hidden sm:block' : 'block'
-            } sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800`}
-          >
-            <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="font-bold text-white text-base tracking-tight truncate">
-                  MonBac
-                </span>
-                {isAdmin ? (
-                  <select
-                    value={selectedSerie}
-                    onChange={(e) => {
-                      setSelectedSerie(e.target.value as Serie);
-                      setOpenSubject(null);
-                      setOpenCourse(null);
-                      setActiveQuizId(null);
-                      setActiveDeckId(null);
-                    }}
-                    aria-label="Choisir la série"
-                    className="shrink-0 bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2 py-1 text-xs font-semibold"
-                  >
-                    {SERIES_LIST.map((s) => (
-                      <option key={s} value={s} className="bg-slate-900 text-white">
-                        Série {s}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="shrink-0 bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 rounded-lg px-2 py-1 text-xs font-semibold">
-                    Série {effectiveSerie}
-                  </span>
-                )}
-              </div>
+    <div className="mx-auto max-w-4xl p-4 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-bold">Administration MonBac (IA)</h1>
+        <span className="text-xs text-slate-400">
+          {coursesList.length} cours · {quizzesList.length} quiz · {annalesList.length} annales · {decksList.length} flashcards · {audiosList.length} audios
+        </span>
+      </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <ThemeToggle />
-                {installPrompt && (
-                  <button
-                    type="button"
-                    onClick={handleInstallClick}
-                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Installer</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  title="Se déconnecter"
-                  className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 shrink-0"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="hidden sm:block border-t border-slate-800/70 bg-slate-900/40">
-              <div className="max-w-6xl mx-auto px-4 flex items-center gap-1 overflow-x-auto py-1.5">
-                {desktopNavItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = section === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        if (item.id === 'courses') {
-                          setOpenSubject(null);
-                          setOpenCourse(null);
-                        }
-                        navigateTo(item.id);
-                      }}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition ${
-                        active
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </header>
-
-          {showFixedBackBar && (
-            <div className="fixed top-[53px] sm:top-[96px] inset-x-0 z-40 bg-slate-950/95 backdrop-blur border-b border-slate-800/80 shadow-md">
-              <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={handleGoBack}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-white whitespace-nowrap transition"
-                >
-                  <ArrowLeft className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Retour</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          <main
-            className={`${showFixedBackBar ? 'pt-12 sm:pt-14 ' : ''}${
-              isMobileChatView
-                ? 'max-w-6xl mx-auto px-0 sm:px-4 py-0 sm:py-6'
-                : 'max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-5'
+      {/* Sélecteur de module */}
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ["courses", "Cours (PDF/Manuel)"],
+            ["quiz", "Quiz (IA)"],
+            ["annales", "Annales (IA)"],
+            ["flashcards", "Flashcards (IA)"],
+            ["audio", "Audio (Musique / Podcast)"],
+          ] as [AdminTab, string][]
+        ).map(([tab, label]) => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => {
+              setPdfError(null);
+              setStatusMessage(null);
+              setActiveTab(tab);
+            }}
+            className={`rounded-lg px-3.5 py-2 text-sm font-semibold transition ${
+              activeTab === tab
+                ? "bg-emerald-600 text-white"
+                : "bg-slate-800 text-slate-200 hover:bg-slate-700"
             }`}
           >
-            {statusNote && !isMobileChatView && (
-              <div className="bg-emerald-950/60 border border-emerald-700/60 text-emerald-200 rounded-xl px-4 py-2.5 text-sm">
-                {statusNote}
-              </div>
-            )}
+            {label}
+          </button>
+        ))}
+      </div>
 
-            {isRevisionSection && (
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {REVISION_TABS.map((tab) => {
-                  const Icon = tab.icon;
-                  const active = section === tab.id;
-                  const count =
-                    tab.id === 'courses'
-                      ? serieCourses.length
-                      : tab.id === 'annales'
-                        ? filteredAnnales.length
-                        : tab.id === 'quizzes'
-                          ? filteredQuizzes.length
-                          : filteredFlashcards.length;
-
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        setOpenSubject(null);
-                        setOpenCourse(null);
-                        setActiveQuizId(null);
-                        setActiveDeckId(null);
-                        navigateTo(tab.id);
-                      }}
-                      className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition ${
-                        active
-                          ? 'bg-emerald-600 border-emerald-500 text-white'
-                          : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      <span>{tab.label}</span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
-                          active
-                            ? 'bg-emerald-700/80 text-white'
-                            : 'bg-slate-800 text-slate-400'
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {section === 'dashboard' && (
-              <div className="space-y-5">
-                <div>
-                  <h1 className="text-xl sm:text-2xl font-bold text-white">
-                    Bonjour {profile?.first_name || 'Élève'} !
-                  </h1>
-                  <p className="text-xs sm:text-sm text-slate-400">
-                    Préparation Baccalauréat • Série {effectiveSerie}
-                  </p>
-                </div>
-
-                {showLiteraryTrack && (
-                  <div className="bg-slate-900 border border-emerald-700/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-semibold text-emerald-300">
-                        Série littéraire — Langues & matières officielles
-                      </p>
-                      <p className="text-xs sm:text-sm text-slate-300">
-                        Accède à ton espace matières (LV1/LV2, langues anciennes, options L2) verrouillé après inscription.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('literary_track')}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold shrink-0 transition"
-                    >
-                      <GraduationCap className="w-4 h-4" />
-                      <span>Ouvrir mon parcours</span>
-                    </button>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="bg-gradient-to-br from-emerald-950/70 via-slate-900 to-slate-900 border border-emerald-700/40 rounded-2xl p-4 flex flex-col justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="inline-flex items-center gap-1.5 text-emerald-300 text-xs font-semibold">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Tania IA — Tutrice personnelle</span>
-                      </div>
-                      <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                        Bloqué sur un exercice ? Pose ta question ou envoie une photo.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('tania')}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition"
-                    >
-                      <span>Discuter avec Tania</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="inline-flex items-center gap-1.5 text-emerald-400 text-xs font-semibold">
-                        <Headphones className="w-3.5 h-3.5" />
-                        <span>Mon Bac Audio ({filteredAudios.length})</span>
-                      </div>
-                      <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                        Ouvre l’espace audio dédié et garde le son actif pendant tes cours.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo('audio')}
-                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs sm:text-sm font-semibold transition"
-                    >
-                      <Headphones className="w-4 h-4 text-emerald-400" />
-                      <span>Ouvrir le studio audio</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('courses', { subject: null, course: null })}
-                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
-                  >
-                    <p className="text-xs text-slate-400">Cours — Série {effectiveSerie}</p>
-                    <p className="text-2xl font-bold text-white mt-1">{serieCourses.length}</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('annales')}
-                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
-                  >
-                    <p className="text-xs text-slate-400">Annales — Série {effectiveSerie}</p>
-                    <p className="text-2xl font-bold text-white mt-1">{filteredAnnales.length}</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('quizzes')}
-                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
-                  >
-                    <p className="text-xs text-slate-400">Quiz — Série {effectiveSerie}</p>
-                    <p className="text-2xl font-bold text-white mt-1">{filteredQuizzes.length}</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigateTo('flashcards')}
-                    className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
-                  >
-                    <p className="text-xs text-slate-400">Flashcards — Série {effectiveSerie}</p>
-                    <p className="text-2xl font-bold text-white mt-1">{filteredFlashcards.length}</p>
-                  </button>
-                </div>
-
-                <section className="space-y-2.5">
-                  <h2 className="text-sm font-semibold text-white">
-                    Matières clés — Série {effectiveSerie}
-                  </h2>
-                  <div className="space-y-2.5">
-                    {keySubjects.map((subj) => {
-                      const countForSubject = serieCourses.filter((c) =>
-                        belongsToSubject(c.subject, subj)
-                      ).length;
-
-                      return (
-                        <button
-                          key={subj}
-                          type="button"
-                          onClick={() => navigateTo('courses', { subject: subj, course: null })}
-                          className="w-full flex items-center justify-between bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 text-left transition"
-                        >
-                          <div>
-                            <p className="font-semibold text-white text-sm">{subj}</p>
-                            <p className="text-xs text-slate-400 mt-0.5">
-                              {countForSubject}{' '}
-                              {countForSubject > 1 ? 'cours disponibles' : 'cours disponible'}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium">
-                            <span>Voir les cours</span>
-                            <ChevronRight className="w-4 h-4" />
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              </div>
-            )}
-
-            {section === 'literary_track' && (
-              <LiteraryTrackOnboarding
-                profile={profile as unknown as Record<string, unknown>}
-                onCompleted={() => {
-                  void onRefreshData();
-                  setStatusNote('Parcours littéraire validé et verrouillé.');
-                }}
-              />
-            )}
-
-            {section === 'courses' && (
-              <div className="space-y-5">
-                {openCourse ? (
-                  <article className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
-                    <div className="space-y-1 border-b border-slate-800 pb-4">
-                      <p className="text-xs text-emerald-400 font-semibold">
-                        {openCourse.subject} • {openCourse.chapter}
-                      </p>
-                      <h2 className="text-xl sm:text-2xl font-bold text-white">{openCourse.title}</h2>
-                      {openCourse.summary && (
-                        <p className="text-sm text-slate-400 leading-relaxed pt-1">
-                          {openCourse.summary}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="text-[15.5px] text-slate-200 leading-relaxed space-y-3 [&_h1]:text-lg [&_h1]:font-bold [&_h2]:text-base [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-bold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
-                      <ReactMarkdown>{openCourse.content}</ReactMarkdown>
-                    </div>
-
-                    <div className="pt-4 border-t border-slate-800 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => navigateTo('tania')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
-                      >
-                        <Sparkles className="w-4 h-4" />
-                        <span>Poser une question à Tania</span>
-                      </button>
-                    </div>
-                  </article>
-                ) : openSubject ? (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs text-emerald-400 font-semibold">
-                          Série {effectiveSerie} • Matière
-                        </p>
-                        <h2 className="text-xl font-bold text-white">{openSubject}</h2>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setOpenSubject(null)}
-                        className="text-xs font-semibold text-emerald-400 hover:underline"
-                      >
-                        Toutes les matières
-                      </button>
-                    </div>
-
-                    {coursesForOpenSubject.length === 0 ? (
-                      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
-                        <p className="text-sm text-slate-300">
-                          Aucun cours publié pour <strong>{openSubject}</strong> en Série{' '}
-                          {effectiveSerie} pour le moment.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => navigateTo('tania')}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>Réviser {openSubject} avec Tania IA</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {coursesForOpenSubject.map((c, idx) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => setOpenCourse(c)}
-                            className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 text-left transition"
-                          >
-                            <div className="flex items-start gap-3 min-w-0">
-                              <span className="w-7 h-7 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/50 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
-                                {idx + 1}
-                              </span>
-                              <div className="min-w-0">
-                                <h3 className="font-semibold text-white text-sm sm:text-base truncate">
-                                  {c.title}
-                                </h3>
-                                <p className="text-xs text-emerald-400 font-medium mt-0.5">
-                                  {c.chapter}
-                                </p>
-                                {c.summary && (
-                                  <p className="text-xs text-slate-400 line-clamp-2 mt-1">
-                                    {c.summary}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                            <ChevronRight className="w-5 h-5 text-emerald-400 shrink-0" />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-6">
-                    <div>
-                      <h2 className="text-xl font-bold text-white">
-                        Cours — Série {effectiveSerie}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-slate-400">
-                        Reprends un cours récent ou choisis une matière ci-dessous.
-                      </p>
-                    </div>
-
-                    {serieCourses.length > 0 && (
-                      <section className="space-y-2.5">
-                        <h3 className="text-sm font-bold text-white">Récents</h3>
-                        <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory">
-                          {serieCourses.slice(0, 6).map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              onClick={() => setOpenCourse(c)}
-                              className="shrink-0 w-[82vw] max-w-[260px] snap-start text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/60 rounded-2xl p-3.5 flex flex-col justify-between gap-2 transition"
-                            >
-                              <div className="space-y-1">
-                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 text-[11px] font-semibold">
-                                  {c.subject}
-                                </span>
-                                <p className="font-bold text-white text-sm line-clamp-2 pt-0.5">
-                                  {c.title}
-                                </p>
-                                <p className="text-xs text-slate-400 line-clamp-1">{c.chapter}</p>
-                              </div>
-                              <span className="text-xs font-semibold text-emerald-400 inline-flex items-center gap-1">
-                                <span>Lire le cours</span>
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      </section>
-                    )}
-
-                    <section className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold text-white">
-                          Liste des matières — Série {effectiveSerie}
-                        </h3>
-                        <span className="text-xs text-slate-400">
-                          {allSubjectsForSerie.length} matières
-                        </span>
-                      </div>
-
-                      <div className="space-y-2.5">
-                        {allSubjectsForSerie.map((subj, idx) => {
-                          const count = serieCourses.filter((c) =>
-                            belongsToSubject(c.subject, subj)
-                          ).length;
-
-                          return (
-                            <button
-                              key={subj}
-                              type="button"
-                              onClick={() => setOpenSubject(subj)}
-                              className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 text-left transition"
-                            >
-                              <div className="flex items-center gap-3.5 min-w-0">
-                                <span className="w-8 h-8 rounded-xl bg-emerald-950 text-emerald-300 border border-emerald-700/40 flex items-center justify-center text-xs font-bold shrink-0">
-                                  {idx + 1}
-                                </span>
-                                <div className="min-w-0">
-                                  <p className="font-semibold text-white text-sm sm:text-base truncate">
-                                    {subj}
-                                  </p>
-                                  <p className="text-xs text-slate-400 mt-0.5">
-                                    {count} {count > 1 ? 'cours disponibles' : 'cours disponible'}
-                                  </p>
-                                </div>
-                              </div>
-                              <ChevronRight className="w-5 h-5 text-emerald-400 shrink-0" />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </section>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {section === 'annales' && (
-              <div className="space-y-3">
-                <h2 className="text-lg font-bold text-white">
-                  Annales & Corrigés — Série {effectiveSerie}
-                </h2>
-                {filteredAnnales.length === 0 ? (
-                  <p className="text-sm text-slate-400">
-                    Aucune annale disponible pour ta série et tes matières.
-                  </p>
-                ) : (
-                  <div className="space-y-4">
-                    {filteredAnnales.map((an) => (
-                      <article
-                        key={an.id}
-                        className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3"
-                      >
-                        <div>
-                          <p className="text-xs text-emerald-400 font-semibold">
-                            {an.subject} • Session {an.year}
-                          </p>
-                          <h3 className="font-semibold text-white text-base">{an.title}</h3>
-                        </div>
-                        <div className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-sm text-slate-200 leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
-                          <ReactMarkdown>{getAnnaleSubjectText(an)}</ReactMarkdown>
-                        </div>
-                        <details className="bg-emerald-950/20 border border-emerald-800/40 rounded-xl p-3.5">
-                          <summary className="cursor-pointer text-sm font-medium text-emerald-300">
-                            Voir le corrigé détaillé
-                          </summary>
-                          <div className="mt-2 text-sm text-slate-200 leading-relaxed [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">
-                            <ReactMarkdown>{getAnnaleCorrectionText(an)}</ReactMarkdown>
-                          </div>
-                        </details>
-                      </article>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {section === 'quizzes' && (
-              <div className="space-y-4">
-                <h2 className="text-lg font-bold text-white">Quiz — Série {effectiveSerie}</h2>
-                {filteredQuizzes.length === 0 ? (
-                  <p className="text-sm text-slate-400">
-                    Aucun quiz disponible pour ta série et tes matières.
-                  </p>
-                ) : activeQuiz ? (
-                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs text-emerald-400 font-semibold">
-                          {activeQuiz.subject}
-                        </p>
-                        <h3 className="font-bold text-white text-base">{activeQuiz.title}</h3>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveQuizId(null);
-                          setQuizAnswers({});
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs text-slate-200"
-                      >
-                        Liste des quiz
-                      </button>
-                    </div>
-
-                    <div className="space-y-4">
-                      {(activeQuiz.questions || []).map((q, qIdx) => {
-                        const chosen = quizAnswers[qIdx];
-                        return (
-                          <div
-                            key={qIdx}
-                            className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2.5"
-                          >
-                            <p className="text-sm font-medium text-white">
-                              {qIdx + 1}. {q.question}
-                            </p>
-                            <div className="space-y-1.5">
-                              {(q.options || []).map((opt, oIdx) => {
-                                const isSelected = chosen === oIdx;
-                                const isCorrect = q.correctIndex === oIdx;
-                                let style =
-                                  'bg-slate-900 border-slate-800 text-slate-200 hover:border-slate-700';
-                                if (chosen !== undefined) {
-                                  if (isCorrect) {
-                                    style =
-                                      'bg-emerald-950/70 border-emerald-600 text-emerald-200';
-                                  } else if (isSelected) {
-                                    style = 'bg-red-950/70 border-red-700 text-red-200';
-                                  }
-                                }
-                                return (
-                                  <button
-                                    key={oIdx}
-                                    type="button"
-                                    onClick={() =>
-                                      setQuizAnswers((prev) => ({ ...prev, [qIdx]: oIdx }))
-                                    }
-                                    className={`w-full text-left px-3.5 py-2 rounded-xl border text-xs sm:text-sm transition ${style}`}
-                                  >
-                                    {opt}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                            {chosen !== undefined && q.explanation && (
-                              <p className="text-xs text-slate-400 pt-1">{q.explanation}</p>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {filteredQuizzes.map((qz) => (
-                      <div
-                        key={qz.id}
-                        className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1">
-                          <p className="text-xs text-emerald-400 font-semibold">{qz.subject}</p>
-                          <h3 className="font-semibold text-white">{qz.title}</h3>
-                          <p className="text-xs text-slate-400">
-                            {Array.isArray(qz.questions) ? qz.questions.length : 0} questions
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveQuizId(qz.id);
-                            setQuizAnswers({});
-                          }}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shrink-0"
-                        >
-                          Démarrer
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {section === 'flashcards' && (
-              <div className="space-y-4">
-                <h2 className="text-lg font-bold text-white">Flashcards — Série {effectiveSerie}</h2>
-                {filteredFlashcards.length === 0 ? (
-                  <p className="text-sm text-slate-400">
-                    Aucun paquet de flashcards pour ta série et tes matières.
-                  </p>
-                ) : activeDeck ? (
-                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4 max-w-xl mx-auto">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs text-emerald-400 font-semibold">
-                          {activeDeck.subject}
-                        </p>
-                        <h3 className="font-bold text-white text-base">{activeDeck.title}</h3>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveDeckId(null);
-                          setCardIndex(0);
-                          setShowBackCard(false);
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-slate-800 text-xs text-slate-200"
-                      >
-                        Liste des paquets
-                      </button>
-                    </div>
-
-                    {activeDeck.cards && activeDeck.cards.length > 0 ? (
-                      <>
-                        <div
-                          onClick={() => setShowBackCard((v) => !v)}
-                          className="cursor-pointer min-h-[180px] bg-slate-950 border border-slate-800 hover:border-emerald-700/60 rounded-2xl p-5 flex flex-col justify-between transition"
-                        >
-                          <span className="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold">
-                            {showBackCard ? 'Réponse' : 'Question'} • Carte {cardIndex + 1}/
-                            {activeDeck.cards.length}
-                          </span>
-                          <p className="text-sm sm:text-base text-white font-medium my-4">
-                            {showBackCard
-                              ? activeDeck.cards[cardIndex]?.back
-                              : activeDeck.cards[cardIndex]?.front}
-                          </p>
-                          <span className="text-xs text-slate-500">
-                            Appuie sur la carte pour{' '}
-                            {showBackCard ? 'voir la question' : 'révéler la réponse'}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            disabled={cardIndex === 0}
-                            onClick={() => {
-                              setCardIndex((i) => Math.max(0, i - 1));
-                              setShowBackCard(false);
-                            }}
-                            className="px-4 py-2 rounded-xl bg-slate-800 disabled:opacity-40 text-xs font-medium text-white"
-                          >
-                            Précédente
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setShowBackCard((v) => !v)}
-                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
-                          >
-                            {showBackCard ? 'Recto' : 'Verso'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={cardIndex >= activeDeck.cards.length - 1}
-                            onClick={() => {
-                              setCardIndex((i) =>
-                                Math.min((activeDeck.cards?.length || 1) - 1, i + 1)
-                              );
-                              setShowBackCard(false);
-                            }}
-                            className="px-4 py-2 rounded-xl bg-slate-800 disabled:opacity-40 text-xs font-medium text-white"
-                          >
-                            Suivante
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <p className="text-sm text-slate-400">
-                        Ce paquet ne contient pas encore de cartes.
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {filteredFlashcards.map((d) => (
-                      <div
-                        key={d.id}
-                        className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1">
-                          <p className="text-xs text-emerald-400 font-semibold">{d.subject}</p>
-                          <h3 className="font-semibold text-white">{d.title}</h3>
-                          <p className="text-xs text-slate-400">{d.cards?.length || 0} cartes</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveDeckId(d.id);
-                            setCardIndex(0);
-                            setShowBackCard(false);
-                          }}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shrink-0"
-                        >
-                          Réviser
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {section === 'tania' && (
-              <TaniaChat
-                profile={profile}
-                selectedSerie={effectiveSerie}
-                onBack={handleGoBack}
-              />
-            )}
-
-            {section === 'account' && profile && (
-              <div className="max-w-xl mx-auto bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
-                <h2 className="text-lg font-bold text-white">Mon compte</h2>
-
-                {!editMode ? (
-                  <div className="space-y-4">
-                    <div className="bg-emerald-950/30 border border-emerald-800/40 rounded-2xl p-4 space-y-1.5">
-                      <p className="font-semibold text-white text-base">
-                        {profile.first_name} {profile.last_name}
-                      </p>
-                      <p className="text-sm text-emerald-300 font-medium">
-                        Série {profile.serie}
-                        {LITERARY_SERIES.includes(profile.serie) && (profile.lv1 || profile.lv2)
-                          ? ` • LV1 : ${profile.lv1 || '—'} / LV2 : ${profile.lv2 || '—'}`
-                          : ''}
-                      </p>
-                      <p className="text-sm text-slate-300">
-                        {profile.phone ? profile.phone : 'Non renseigné'}
-                      </p>
-                      <p className="text-sm text-slate-400">{profile.email}</p>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={onRefreshData}
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Synchroniser</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditMode(true)}
-                        className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium"
-                      >
-                        Modifier mon profil
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onSignOut}
-                        className="px-4 py-2 rounded-xl bg-red-950/60 hover:bg-red-900/60 border border-red-800/60 text-red-200 text-xs font-medium"
-                      >
-                        Se déconnecter
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <form onSubmit={handleSaveProfile} className="space-y-3">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs text-slate-400 mb-1">Prénom</label>
-                        <input
-                          type="text"
-                          value={editFirstName}
-                          onChange={(e) => setEditFirstName(e.target.value)}
-                          required
-                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-slate-400 mb-1">Nom</label>
-                        <input
-                          type="text"
-                          value={editLastName}
-                          onChange={(e) => setEditLastName(e.target.value)}
-                          required
-                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                        />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs text-slate-400 mb-1">Téléphone</label>
-                        <input
-                          type="tel"
-                          value={editPhone}
-                          onChange={(e) => setEditPhone(e.target.value)}
-                          placeholder="77 000 00 00"
-                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-slate-400 mb-1">Série</label>
-                        <select
-                          value={editSerie}
-                          onChange={(e) => setEditSerie(e.target.value as Serie)}
-                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                        >
-                          {SERIES_LIST.map((s) => (
-                            <option key={s} value={s}>
-                              Série {s}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                    {LITERARY_SERIES.includes(editSerie) && (
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs text-slate-400 mb-1">LV1</label>
-                          <select
-                            value={editLv1}
-                            onChange={(e) => setEditLv1(e.target.value as LV1)}
-                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                          >
-                            {LV1_OPTIONS.map((lang) => (
-                              <option key={lang} value={lang}>
-                                {lang}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs text-slate-400 mb-1">LV2</label>
-                          <select
-                            value={editLv2}
-                            onChange={(e) => setEditLv2(e.target.value as LV2)}
-                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                          >
-                            {LV2_OPTIONS.map((lang) => (
-                              <option key={lang} value={lang}>
-                                {lang}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    )}
-                    <div className="flex gap-2 pt-2">
-                      <button
-                        type="submit"
-                        disabled={savingProfile}
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
-                      >
-                        <Save className="w-3.5 h-3.5" />
-                        <span>{savingProfile ? 'Enregistrement...' : 'Enregistrer'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditMode(false)}
-                        className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-medium"
-                      >
-                        Annuler
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
-            )}
-
-            {section === 'admin' && isAdmin && (
-              <AdminDashboard
-                courses={courses}
-                audios={audios}
-                annales={annales}
-                quizzes={quizzes}
-                flashcards={flashcards}
-                onRefresh={onRefreshData}
-              />
-            )}
-          </main>
-
-          <MiniAudioPlayer
-            onOpenAudioHub={() => navigateTo('audio')}
-            hasBottomNav={!isMobileChatView}
-          />
-
-          {!isMobileChatView && (
-            <nav className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur border-t border-slate-800">
-              <div className="grid grid-flow-col auto-cols-fr px-1.5 py-1.5 gap-1">
-                {mobileNavItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = section === item.id || (item.id === 'courses' && isRevisionSection);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        if (item.id === 'courses') {
-                          setOpenSubject(null);
-                          setOpenCourse(null);
-                        }
-                        navigateTo(item.id);
-                      }}
-                      className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition ${
-                        active
-                          ? 'text-emerald-400 bg-emerald-950/50'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </nav>
-          )}
+      {/* Séries & matière communes */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">
+            Séries concernées ({selectedSeries.length} sélectionnée(s))
+          </span>
+          <button
+            type="button"
+            onClick={selectAllSeries}
+            className="text-xs font-semibold text-emerald-400 hover:underline"
+          >
+            Toutes les séries
+          </button>
         </div>
-      )}
-    </AudioProvider>
-  );
-}
+        <div className="flex flex-wrap gap-2">
+          {SERIES_LIST.map((serie) => {
+            const active = selectedSeries.includes(serie);
+            return (
+              <button
+                type="button"
+                key={serie}
+                onClick={() => toggleSeries(serie)}
+                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                  active
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                }`}
+              >
+                {serie}
+              </button>
+            );
+          })}
+        </div>
 
-export function App() {
-  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [audios, setAudios] = useState<AudioLesson[]>([]);
-  const [annales, setAnnales] = useState<Annale[]>([]);
-  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
-  const [flashcards, setFlashcards] = useState<FlashcardDeck[]>([]);
+        <div className="pt-2 space-y-2">
+          <span className="block text-sm font-medium">Matière concernée</span>
+          <div className="flex flex-wrap gap-2">
+            {SUBJECTS_LIST.map((subj) => (
+              <button
+                type="button"
+                key={subj}
+                onClick={() => setSelectedSubject(subj)}
+                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                  selectedSubject === subj
+                    ? "bg-emerald-600 text-white"
+                    : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                }`}
+              >
+                {subj}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
 
-  const [selectedSerie, setSelectedSerie] = useState<Serie>('S1');
-  const [loading, setLoading] = useState(true);
+      {pdfError && <p className="text-xs text-red-400">{pdfError}</p>}
+      {statusMessage && <p className="text-xs text-emerald-400">{statusMessage}</p>}
 
-  const [showAuthCard, setShowAuthCard] = useState(false);
-  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [signupSerie, setSignupSerie] = useState<Serie>('S1');
-  const [signupLv1, setSignupLv1] = useState<LV1>('Anglais');
-  const [signupLv2, setSignupLv2] = useState<LV2>('Espagnol');
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-
-  const openAuthModal = (mode: 'login' | 'signup' = 'login') => {
-    setAuthMode(mode);
-    setAuthError(null);
-    setShowAuthCard(true);
-  };
-
-  const fetchAllData = useCallback(async (currentUserId?: string | null) => {
-    setLoading(true);
-    try {
-      const [coursesRes, audiosRes, annalesRes, quizzesRes, decksRes, cardsRes] = await Promise.all([
-        supabase.from('courses').select('*').order('id', { ascending: false }),
-        supabase.from('audios').select('*').order('id', { ascending: false }),
-        supabase.from('annales').select('*').order('id', { ascending: false }),
-        supabase.from('quizzes').select('*').order('id', { ascending: false }),
-        supabase.from('flashcard_decks').select('*').order('id', { ascending: false }),
-        supabase.from('flashcards').select('*').order('id', { ascending: true })
-      ]);
-
-      if (!coursesRes.error && coursesRes.data) setCourses(coursesRes.data as Course[]);
-      if (!audiosRes.error && audiosRes.data) setAudios(audiosRes.data as AudioLesson[]);
-      if (!annalesRes.error && annalesRes.data) setAnnales(annalesRes.data as Annale[]);
-      if (!quizzesRes.error && quizzesRes.data) setQuizzes(quizzesRes.data as Quiz[]);
-
-      if (!decksRes.error && decksRes.data) {
-        const rawCards = !cardsRes.error && Array.isArray(cardsRes.data) ? cardsRes.data : [];
-        const mergedDecks = (decksRes.data as (FlashcardDeck & { cards?: unknown })[]).map((deck) => {
-          const embeddedCards = Array.isArray(deck.cards) ? deck.cards : [];
-          const linkedCards = (rawCards as Record<string, unknown>[])
-            .filter((row) => {
-              const fk = row.deck_id ?? row.flashcard_deck_id ?? row.deckId;
-              return fk !== undefined && String(fk) === String(deck.id);
-            })
-            .map((row) => ({
-              front: String(row.front ?? row.question ?? row.recto ?? ''),
-              back: String(row.back ?? row.answer ?? row.verso ?? '')
-            }))
-            .filter((c) => c.front || c.back);
-
-          return {
-            ...deck,
-            cards: linkedCards.length > 0 ? linkedCards : embeddedCards
-          } as FlashcardDeck;
-        });
-        setFlashcards(mergedDecks);
-      }
-
-      if (currentUserId) {
-        const { data: myProfile } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', currentUserId)
-          .single();
-
-        if (myProfile) {
-          const typedProfile = myProfile as UserProfile;
-          setProfile(typedProfile);
-          setSelectedSerie(typedProfile.serie || 'S1');
-        }
-      } else {
-        setProfile(null);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      const uid = data.session?.user?.id ?? null;
-      setSessionUserId(uid);
-      void fetchAllData(uid);
-    });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      const uid = session?.user?.id ?? null;
-      setSessionUserId(uid);
-      if (uid) setShowAuthCard(false);
-      void fetchAllData(uid);
-    });
-
-    return () => listener.subscription.unsubscribe();
-  }, [fetchAllData]);
-
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    setAuthBusy(true);
-    try {
-      if (authMode === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password
-        });
-        if (error) throw error;
-      } else {
-        const isLiterary = LITERARY_SERIES.includes(signupSerie);
-        const { data, error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: {
-            data: {
-              first_name: firstName.trim(),
-              last_name: lastName.trim(),
-              phone: phone.trim() || null,
-              serie: signupSerie,
-              lv1: isLiterary ? signupLv1 : null,
-              lv2: isLiterary ? signupLv2 : null
-            }
-          }
-        });
-        if (error) throw error;
-        if (data.session && data.user) {
-          await supabase.from('profiles').upsert({
-            id: data.user.id,
-            email: email.trim(),
-            first_name: firstName.trim(),
-            last_name: lastName.trim(),
-            phone: phone.trim() || null,
-            serie: signupSerie,
-            lv1: isLiterary ? signupLv1 : null,
-            lv2: isLiterary ? signupLv2 : null,
-            role: 'student'
-          });
-        }
-      }
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Erreur d’authentification.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    await supabase.auth.signOut();
-    setShowAuthCard(false);
-  };
-
-  if (!loading && !sessionUserId) {
-    return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between overflow-x-hidden">
-        <header className="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800/80">
-          <div className="max-w-5xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 shrink-0 rounded-xl bg-emerald-600/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-                <GraduationCap className="w-4 h-4" />
-              </div>
-              <span className="font-bold text-white text-sm sm:text-base tracking-tight truncate">
-                MonBac
-              </span>
-              <span className="hidden sm:inline-flex shrink-0 px-2 py-0.5 rounded-md bg-emerald-950 text-emerald-300 border border-emerald-700/50 text-xs font-medium">
-                Sénégal
-              </span>
+      {/* ONGLET 1 : COURS */}
+      {activeTab === "courses" && (
+        <div className="space-y-6">
+          <form onSubmit={handleSaveCourse} className="space-y-4">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2">
+              <label className="block text-sm font-medium">
+                Importer un PDF (copie complète du cours par IA)
+              </label>
+              <input
+                type="file"
+                accept="application/pdf"
+                disabled={isExtractingPdf}
+                onChange={handlePdfUpload}
+                className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-2 file:text-white hover:file:bg-emerald-700"
+              />
+              {isExtractingPdf && (
+                <p className="text-xs text-emerald-500">
+                  Extraction du PDF en cours... cela peut prendre quelques secondes.
+                </p>
+              )}
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <ThemeToggle />
+            <input
+              type="text"
+              placeholder="Titre de la leçon"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                placeholder="Chapitre"
+                value={chapter}
+                onChange={(e) => setChapter(e.target.value)}
+                className="sm:col-span-2 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+              <input
+                type="number"
+                min={1}
+                placeholder="Ordre"
+                value={orderNum}
+                onChange={(e) => setOrderNum(Number(e.target.value) || 1)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+            </div>
+
+            <textarea
+              rows={3}
+              placeholder="Résumé court"
+              value={shortSummary}
+              onChange={(e) => setShortSummary(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+            />
+
+            <textarea
+              rows={12}
+              placeholder="Contenu détaillé"
+              value={detailedContent}
+              onChange={(e) => setDetailedContent(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+            />
+
+            <div className="flex flex-wrap gap-2">
               <button
-                type="button"
-                onClick={() => openAuthModal('login')}
-                className="shrink-0 whitespace-nowrap px-2.5 py-1.5 sm:px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium transition"
+                type="submit"
+                disabled={isSaving}
+                className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
-                Connexion
+                {isSaving
+                  ? "Enregistrement..."
+                  : editingCourseId
+                    ? "Mettre à jour le cours"
+                    : "Enregistrer le cours"}
               </button>
-              <button
-                type="button"
-                onClick={() => openAuthModal('signup')}
-                className="shrink-0 whitespace-nowrap px-2.5 py-1.5 sm:px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
-              >
-                Commencer
-              </button>
+              {editingCourseId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCourseId(null);
+                    setTitle("");
+                    setChapter("");
+                    setShortSummary("");
+                    setDetailedContent("");
+                  }}
+                  className="rounded-lg bg-slate-700 px-3 py-2 text-sm text-white"
+                >
+                  Annuler l'édition
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={coursesList.length > 0 && selectedCourseIds.length === coursesList.length}
+                  onChange={() =>
+                    toggleSelectAll(
+                      coursesList.map((c) => c.id),
+                      selectedCourseIds,
+                      setSelectedCourseIds
+                    )
+                  }
+                />
+                Cours enregistrés ({coursesList.length})
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void loadAllContents()}
+                  className="rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+                >
+                  {isLoadingLists ? "Chargement..." : "Actualiser"}
+                </button>
+                {selectedCourseIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void deleteCourses(selectedCourseIds)}
+                    className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                  >
+                    Supprimer ({selectedCourseIds.length})
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="divide-y divide-slate-800">
+              {coursesList.map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <label className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedCourseIds.includes(row.id)}
+                      onChange={() =>
+                        toggleSelection(row.id, selectedCourseIds, setSelectedCourseIds)
+                      }
+                    />
+                    <span className="truncate font-medium">{row.title || "Sans titre"}</span>
+                    <span className="shrink-0 text-xs text-slate-400">
+                      {row.subject || ""} {Array.isArray(row.series) ? `· ${row.series.join(", ")}` : ""}
+                    </span>
+                  </label>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEditCourse(row)}
+                      className="rounded bg-slate-800 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-700"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteCourses([row.id])}
+                      className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
-        </header>
+        </div>
+      )}
 
-        <main className="max-w-5xl w-full mx-auto px-4 py-8 sm:py-12 space-y-8 flex-1">
-          <section className="space-y-4">
+      {/* ONGLET 2 : QUIZ IA */}
+      {activeTab === "quiz" && (
+        <div className="space-y-6">
+          <form onSubmit={handleSaveQuiz} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <input
+                type="text"
+                placeholder="Titre du cours (ex: Transmission de l'influx nerveux)"
+                value={quizTitle}
+                onChange={(e) => setQuizTitle(e.target.value)}
+                className="sm:col-span-3 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+              <input
+                type="number"
+                min={3}
+                max={15}
+                value={quizCount}
+                onChange={(e) => setQuizCount(Number(e.target.value) || 5)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+            </div>
+
             <button
               type="button"
-              onClick={() => openAuthModal('login')}
-              className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-700/40 text-emerald-300 text-xs font-medium transition"
+              disabled={isGeneratingQuiz}
+              onClick={() => void handleGenerateQuiz()}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Tania IA • Tutrice Baccalauréat 24h/24</span>
+              {isGeneratingQuiz ? "Génération du quiz..." : "Générer le quiz avec l'IA"}
             </button>
 
-            <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-tight max-w-2xl">
-              Réussis ton Baccalauréat au Sénégal, série par série.
-            </h1>
+            <textarea
+              rows={12}
+              placeholder="Aperçu JSON du quiz généré..."
+              value={quizPreview}
+              onChange={(e) => setQuizPreview(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white font-mono"
+            />
 
-            <p className="text-sm sm:text-base text-slate-400 max-w-xl leading-relaxed">
-              Cours structurés, annales corrigées, quiz interactifs, studio audio et{' '}
-              <strong className="text-slate-200 font-semibold">Tania</strong> pour t’expliquer
-              chaque exercice étape par étape.
-            </p>
-          </section>
+            <button
+              type="submit"
+              disabled={isSavingQuiz}
+              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {isSavingQuiz
+                ? "Enregistrement..."
+                : editingQuizId
+                  ? "Mettre à jour le quiz"
+                  : "Enregistrer le quiz"}
+            </button>
+          </form>
 
-          <section className="space-y-2.5">
-            <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Choisis ta série
-            </p>
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={quizzesList.length > 0 && selectedQuizIds.length === quizzesList.length}
+                  onChange={() =>
+                    toggleSelectAll(
+                      quizzesList.map((q) => q.id),
+                      selectedQuizIds,
+                      setSelectedQuizIds
+                    )
+                  }
+                />
+                Quiz enregistrés ({quizzesList.length})
+              </label>
+              {selectedQuizIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void deleteQuizzes(selectedQuizIds)}
+                  className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Supprimer ({selectedQuizIds.length})
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-slate-800">
+              {quizzesList.map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <label className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedQuizIds.includes(row.id)}
+                      onChange={() =>
+                        toggleSelection(row.id, selectedQuizIds, setSelectedQuizIds)
+                      }
+                    />
+                    <span className="truncate font-medium">{row.title || "Sans titre"}</span>
+                    <span className="shrink-0 text-xs text-slate-400">{row.subject || ""}</span>
+                  </label>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEditQuiz(row)}
+                      className="rounded bg-slate-800 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-700"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteQuizzes([row.id])}
+                      className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ONGLET 3 : ANNALES IA */}
+      {activeTab === "annales" && (
+        <div className="space-y-6">
+          <form onSubmit={handleSaveAnnale} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <input
+                type="text"
+                placeholder="Titre / thème de l'annale"
+                value={annaleTitle}
+                onChange={(e) => setAnnaleTitle(e.target.value)}
+                className="sm:col-span-3 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+              <input
+                type="number"
+                min={2000}
+                max={2030}
+                value={annaleYear}
+                onChange={(e) => setAnnaleYear(Number(e.target.value) || 2026)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={isGeneratingAnnale}
+              onClick={() => void handleGenerateAnnale()}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {isGeneratingAnnale ? "Génération de l'annale..." : "Générer l'annale avec l'IA"}
+            </button>
+
+            <textarea
+              rows={8}
+              placeholder="Énoncé du sujet"
+              value={annaleSubjectText}
+              onChange={(e) => setAnnaleSubjectText(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+            />
+
+            <textarea
+              rows={8}
+              placeholder="Corrigé détaillé"
+              value={annaleCorrection}
+              onChange={(e) => setAnnaleCorrection(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+            />
+
+            <button
+              type="submit"
+              disabled={isSavingAnnale}
+              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {isSavingAnnale
+                ? "Enregistrement..."
+                : editingAnnaleId
+                  ? "Mettre à jour l'annale"
+                  : "Enregistrer l'annale"}
+            </button>
+          </form>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={annalesList.length > 0 && selectedAnnaleIds.length === annalesList.length}
+                  onChange={() =>
+                    toggleSelectAll(
+                      annalesList.map((a) => a.id),
+                      selectedAnnaleIds,
+                      setSelectedAnnaleIds
+                    )
+                  }
+                />
+                Annales enregistrées ({annalesList.length})
+              </label>
+              {selectedAnnaleIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void deleteAnnales(selectedAnnaleIds)}
+                  className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Supprimer ({selectedAnnaleIds.length})
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-slate-800">
+              {annalesList.map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <label className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedAnnaleIds.includes(row.id)}
+                      onChange={() =>
+                        toggleSelection(row.id, selectedAnnaleIds, setSelectedAnnaleIds)
+                      }
+                    />
+                    <span className="truncate font-medium">
+                      {row.title || "Sans titre"} {row.year ? `(${row.year})` : ""}
+                    </span>
+                    <span className="shrink-0 text-xs text-slate-400">{row.subject || ""}</span>
+                  </label>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEditAnnale(row)}
+                      className="rounded bg-slate-800 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-700"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteAnnales([row.id])}
+                      className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ONGLET 4 : FLASHCARDS IA */}
+      {activeTab === "flashcards" && (
+        <div className="space-y-6">
+          <form onSubmit={handleSaveFlashcards} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <input
+                type="text"
+                placeholder="Titre du cours pour les flashcards"
+                value={deckTitle}
+                onChange={(e) => setDeckTitle(e.target.value)}
+                className="sm:col-span-3 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+              <input
+                type="number"
+                min={3}
+                max={30}
+                value={cardsCount}
+                onChange={(e) => setCardsCount(Number(e.target.value) || 8)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={isGeneratingCards}
+              onClick={() => void handleGenerateFlashcards()}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {isGeneratingCards ? "Génération des cartes..." : "Générer les flashcards avec l'IA"}
+            </button>
+
+            <textarea
+              rows={12}
+              placeholder="Aperçu JSON des flashcards générées..."
+              value={flashcardsPreview}
+              onChange={(e) => setFlashcardsPreview(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white font-mono"
+            />
+
+            <button
+              type="submit"
+              disabled={isSavingCards}
+              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {isSavingCards
+                ? "Enregistrement..."
+                : editingDeckId
+                  ? "Mettre à jour les flashcards"
+                  : "Enregistrer les flashcards"}
+            </button>
+          </form>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={decksList.length > 0 && selectedDeckIds.length === decksList.length}
+                  onChange={() =>
+                    toggleSelectAll(
+                      decksList.map((d) => d.id),
+                      selectedDeckIds,
+                      setSelectedDeckIds
+                    )
+                  }
+                />
+                Decks de flashcards enregistrés ({decksList.length})
+              </label>
+              {selectedDeckIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void deleteDecks(selectedDeckIds)}
+                  className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Supprimer ({selectedDeckIds.length})
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-slate-800">
+              {decksList.map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <label className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedDeckIds.includes(row.id)}
+                      onChange={() =>
+                        toggleSelection(row.id, selectedDeckIds, setSelectedDeckIds)
+                      }
+                    />
+                    <span className="truncate font-medium">{row.title || "Sans titre"}</span>
+                    <span className="shrink-0 text-xs text-slate-400">{row.subject || ""}</span>
+                  </label>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void startEditDeck(row)}
+                      className="rounded bg-slate-800 px-2.5 py-1 text-xs text-emerald-300 hover:bg-slate-700"
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteDecks([row.id])}
+                      className="rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ONGLET 5 : AUDIO (MUSIQUE / PODCAST) */}
+      {activeTab === "audio" && (
+        <div className="space-y-6">
+          <form onSubmit={handleSaveAudio} className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
             <div className="flex flex-wrap gap-2">
-              {SERIES_LIST.map((s) => {
-                const active = selectedSerie === s;
+              {(
+                [
+                  ["podcast", "Podcast"],
+                  ["music", "Musique"],
+                ] as [AudioKind, string][]
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  onClick={() => setAudioKind(kind)}
+                  className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                    audioKind === kind
+                      ? "bg-emerald-600 text-white"
+                      : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="text"
+              placeholder={
+                audioKind === "podcast"
+                  ? "Titre du podcast (ex: Résumé audio Philosophie — La conscience)"
+                  : "Titre de la musique (ex: Ambiance révision Lofi)"
+              }
+              value={audioTitle}
+              onChange={(e) => setAudioTitle(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 text-sm text-white"
+            />
+
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2">
+              <label className="block text-sm font-medium">
+                Fichier audio ({audioKind === "podcast" ? "Podcast" : "Musique"})
+              </label>
+              <input
+                type="file"
+                accept="audio/*"
+                disabled={isUploadingAudio}
+                onChange={(e) => void handleAudioFileChange(e)}
+                className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-2 file:text-white hover:file:bg-emerald-700"
+              />
+              {audioFile && (
+                <p className="text-xs text-slate-300">
+                  {audioFile.name} {audioDuration > 0 ? `· ${audioDuration}s` : ""}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={isUploadingAudio}
+              className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {isUploadingAudio
+                ? "Envoi en cours..."
+                : `Publier dans ${audioKind === "podcast" ? "Podcast" : "Musique"}`}
+            </button>
+          </form>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input
+                  type="checkbox"
+                  checked={audiosList.length > 0 && selectedAudioIds.length === audiosList.length}
+                  onChange={() =>
+                    toggleSelectAll(
+                      audiosList.map((a) => a.id),
+                      selectedAudioIds,
+                      setSelectedAudioIds
+                    )
+                  }
+                />
+                Audios enregistrés ({audiosList.length})
+              </label>
+              {selectedAudioIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void deleteAudios(selectedAudioIds)}
+                  className="rounded bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Supprimer ({selectedAudioIds.length})
+                </button>
+              )}
+            </div>
+            <div className="divide-y divide-slate-800">
+              {audiosList.map((row) => {
+                const kindLabel = (row.kind || row.category) === "music" ? "Musique" : "Podcast";
                 return (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSerie(s);
-                      setSignupSerie(s);
-                    }}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
-                      active
-                        ? 'bg-emerald-600 border-emerald-500 text-white'
-                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
-                    }`}
-                  >
-                    Série {s}
-                  </button>
+                  <div key={row.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                    <label className="flex items-center gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={selectedAudioIds.includes(row.id)}
+                        onChange={() =>
+                          toggleSelection(row.id, selectedAudioIds, setSelectedAudioIds)
+                        }
+                      />
+                      <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-emerald-300 shrink-0">
+                        {kindLabel}
+                      </span>
+                      <span className="truncate font-medium">{row.title || "Sans titre"}</span>
+                      <span className="shrink-0 text-xs text-slate-400">
+                        {row.subject || ""} {Array.isArray(row.series) ? `· ${row.series.join(", ")}` : ""}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void deleteAudios([row.id])}
+                      className="shrink-0 rounded bg-red-900/60 px-2.5 py-1 text-xs text-red-200 hover:bg-red-800"
+                    >
+                      Supprimer
+                    </button>
+                  </div>
                 );
               })}
             </div>
-          </section>
-
-          <section className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-            <button
-              type="button"
-              onClick={() => openAuthModal('login')}
-              className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 space-y-1.5 transition"
-            >
-              <BookOpen className="w-5 h-5 text-emerald-400" />
-              <h2 className="font-semibold text-white text-sm">Cours & Résumés</h2>
-              <p className="text-xs text-slate-400">Chapitres clairs pour Série {selectedSerie}</p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openAuthModal('login')}
-              className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 space-y-1.5 transition"
-            >
-              <FileCheck2 className="w-5 h-5 text-emerald-400" />
-              <h2 className="font-semibold text-white text-sm">Annales Corrigées</h2>
-              <p className="text-xs text-slate-400">Sujets & corrigés détaillés</p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openAuthModal('login')}
-              className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 space-y-1.5 transition"
-            >
-              <BrainCircuit className="w-5 h-5 text-emerald-400" />
-              <h2 className="font-semibold text-white text-sm">Quiz & Flashcards</h2>
-              <p className="text-xs text-slate-400">Entraînement rapide & mémorisation</p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openAuthModal('login')}
-              className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 space-y-1.5 transition"
-            >
-              <Headphones className="w-5 h-5 text-emerald-400" />
-              <h2 className="font-semibold text-white text-sm">Mon Bac Audio</h2>
-              <p className="text-xs text-slate-400">Lecture continue même hors écran audio</p>
-            </button>
-          </section>
-
-          <section className="bg-gradient-to-br from-emerald-950/60 via-slate-900 to-slate-900 border border-emerald-800/40 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-emerald-300 text-xs font-medium">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Accès élève personnalisé • Série {selectedSerie}</span>
-              </div>
-              <p className="text-sm text-slate-300">
-                Connecte-toi ou crée ton compte gratuitement pour discuter avec Tania et suivre tes
-                révisions.
-              </p>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => openAuthModal('signup')}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition"
-              >
-                <span>Créer un compte</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => openAuthModal('login')}
-                className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 font-medium text-sm transition"
-              >
-                Se connecter
-              </button>
-            </div>
-          </section>
-        </main>
-
-        <footer className="border-t border-slate-900 py-4 px-4 text-center text-xs text-slate-500">
-          MonBac Sénégal • Préparation au Baccalauréat
-        </footer>
-
-        {showAuthCard && (
-          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-            <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto my-auto bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-5 relative box-border">
-              <button
-                type="button"
-                onClick={() => setShowAuthCard(false)}
-                aria-label="Fermer"
-                className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
-
-              <div className="space-y-1 pr-8">
-                <h2 className="text-xl font-bold text-white">
-                  {authMode === 'login' ? 'Connexion à MonBac' : 'Créer ton compte élève'}
-                </h2>
-                <p className="text-xs text-slate-400">
-                  {authMode === 'login'
-                    ? 'Retrouve tes révisions et ta tutrice Tania IA.'
-                    : `Inscris-toi pour la Série ${signupSerie} et accède à toutes les ressources.`}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('login');
-                    setAuthError(null);
-                  }}
-                  className={`py-2 rounded-lg text-xs font-medium transition ${
-                    authMode === 'login'
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Connexion
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('signup');
-                    setAuthError(null);
-                  }}
-                  className={`py-2 rounded-lg text-xs font-medium transition ${
-                    authMode === 'signup'
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Inscription
-                </button>
-              </div>
-
-              <form onSubmit={handleAuthSubmit} className="space-y-3">
-                {authMode === 'signup' && (
-                  <>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-xs text-slate-400 mb-1">Prénom</label>
-                        <input
-                          type="text"
-                          value={firstName}
-                          onChange={(e) => setFirstName(e.target.value)}
-                          required
-                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-slate-400 mb-1">Nom</label>
-                        <input
-                          type="text"
-                          value={lastName}
-                          onChange={(e) => setLastName(e.target.value)}
-                          required
-                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-xs text-slate-400 mb-1">Téléphone</label>
-                        <input
-                          type="tel"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                          placeholder="77 000 00 00"
-                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-slate-400 mb-1">Série</label>
-                        <select
-                          value={signupSerie}
-                          onChange={(e) => setSignupSerie(e.target.value as Serie)}
-                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                        >
-                          {SERIES_LIST.map((s) => (
-                            <option key={s} value={s}>
-                              Série {s}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    {LITERARY_SERIES.includes(signupSerie) && (
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-xs text-slate-400 mb-1">LV1</label>
-                          <select
-                            value={signupLv1}
-                            onChange={(e) => setSignupLv1(e.target.value as LV1)}
-                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                          >
-                            {LV1_OPTIONS.map((lang) => (
-                              <option key={lang} value={lang}>
-                                {lang}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs text-slate-400 mb-1">LV2</label>
-                          <select
-                            value={signupLv2}
-                            onChange={(e) => setSignupLv2(e.target.value as LV2)}
-                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                          >
-                            {LV2_OPTIONS.map((lang) => (
-                              <option key={lang} value={lang}>
-                                {lang}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Adresse e-mail</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Mot de passe</label>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                  />
-                </div>
-
-                {authError && (
-                  <p className="text-xs text-red-400 bg-red-950/50 border border-red-800/60 rounded-xl p-2.5">
-                    {authError}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={authBusy}
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-sm transition"
-                >
-                  {authBusy
-                    ? 'Chargement...'
-                    : authMode === 'login'
-                      ? 'Se connecter'
-                      : 'Créer mon compte'}
-                </button>
-              </form>
-            </div>
           </div>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <AuthenticatedAppShell
-      profile={profile}
-      courses={courses}
-      audios={audios}
-      annales={annales}
-      quizzes={quizzes}
-      flashcards={flashcards}
-      selectedSerie={selectedSerie}
-      setSelectedSerie={setSelectedSerie}
-      onRefreshData={() => fetchAllData(sessionUserId)}
-      onSignOut={handleSignOut}
-    />
+        </div>
+      )}
+    </div>
   );
 }
 
-export default App;
+export default AdminDashboard;
