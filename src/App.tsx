@@ -411,7 +411,7 @@ function AuthenticatedAppShell({
   }, [serieCourses, openSubject]);
 
   const filteredAudios = useMemo(
-    () => audios.filter((a) => a.serie === effectiveSerie),
+    () => audios.filter((a) => !a.serie || a.serie === effectiveSerie),
     [audios, effectiveSerie]
   );
 
@@ -1162,7 +1162,7 @@ function AuthenticatedAppShell({
                           <p className="text-xs text-emerald-400 font-semibold">{qz.subject}</p>
                           <h3 className="font-semibold text-white">{qz.title}</h3>
                           <p className="text-xs text-slate-400">
-                            {qz.questions?.length || 0} questions
+                            {Array.isArray(qz.questions) ? qz.questions.length : 0} questions
                           </p>
                         </div>
                         <button
@@ -1551,8 +1551,8 @@ export function App() {
     try {
       const [coursesRes, audiosRes, annalesRes, quizzesRes, decksRes, cardsRes] = await Promise.all([
         supabase.from('courses').select('*').order('id', { ascending: false }),
-        supabase.from('audio_lessons').select('*').order('id', { ascending: false }),
-        supabase.from('annales').select('*').order('year', { ascending: false }),
+        supabase.from('audios').select('*').order('id', { ascending: false }),
+        supabase.from('annales').select('*').order('id', { ascending: false }),
         supabase.from('quizzes').select('*').order('id', { ascending: false }),
         supabase.from('flashcard_decks').select('*').order('id', { ascending: false }),
         supabase.from('flashcards').select('*').order('id', { ascending: true })
