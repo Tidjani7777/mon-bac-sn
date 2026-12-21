@@ -22,6 +22,11 @@ const SUBJECTS_LIST = [
   "Informatique",
 ];
 
+const SUBJECT_SUB_OPTIONS: Record<string, string[]> = {
+  "Histoire-Géographie": ["Histoire", "Géographie"],
+  "Mathématiques": ["Algèbre", "Géométrie"],
+};
+
 type AdminTab = "courses" | "quiz" | "annales" | "flashcards" | "audio";
 type AudioKind = "music" | "podcast";
 
@@ -126,6 +131,36 @@ function pickNonEmptyString(...values: unknown[]): string {
   return "";
 }
 
+function inferParentAndSubSubject(rawSubject?: string): {
+  parentSubject: string;
+  subSubject: string;
+} {
+  const s = (rawSubject || "").trim();
+  const norm = s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  if (norm === "histoire" || norm === "geographie" || norm.includes("histoire-geographie")) {
+    return {
+      parentSubject: "Histoire-Géographie",
+      subSubject: norm === "geographie" ? "Géographie" : "Histoire",
+    };
+  }
+
+  if (norm === "algebre" || norm === "geometrie" || norm === "mathematiques") {
+    return {
+      parentSubject: "Mathématiques",
+      subSubject: norm === "geometrie" ? "Géométrie" : "Algèbre",
+    };
+  }
+
+  return {
+    parentSubject: SUBJECTS_LIST.includes(s) ? s : "Mathématiques",
+    subSubject: "",
+  };
+}
+
 function readAudioDuration(file: File): Promise<number> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
@@ -150,6 +185,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   // --- Bloc Cours ---
   const [selectedSeries, setSelectedSeries] = useState<string[]>(["S1"]);
   const [selectedSubject, setSelectedSubject] = useState("Mathématiques");
+  const [selectedSubSubject, setSelectedSubSubject] = useState<string>("Algèbre");
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [chapter, setChapter] = useState("");
@@ -190,7 +226,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   // --- Bloc Audio : Musique & Podcast ---
   const [audioKind, setAudioKind] = useState<AudioKind>("podcast");
   const [audioTitle, setAudioTitle] = useState("");
-  const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [audioFile, setAudioFile] = useState<File null |>(null);
   const [audioDuration, setAudioDuration] = useState(0);
   const [isUploadingAudio, setIsUploadingAudio] = useState(false);
 
@@ -207,6 +243,16 @@ export function AdminDashboard(props: AdminDashboardProps) {
   const [selectedDeckIds, setSelectedDeckIds] = useState<string[]>([]);
   const [selectedAudioIds, setSelectedAudioIds] = useState<string[]>([]);
   const [isLoadingLists, setIsLoadingLists] = useState(false);
+
+  const subOptions = SUBJECT_SUB_OPTIONS[selectedSubject] || [];
+  const effectiveSubject =
+    subOptions.length > 0 && selectedSubSubject ? selectedSubSubject : selectedSubject;
+
+  function handleSelectSubject(subj: string) {
+    setSelectedSubject(subj);
+    const nextSubs = SUBJECT_SUB_OPTIONS[subj];
+    setSelectedSubSubject(nextSubs && nextSubs.length > 0 ? nextSubs[0] : "");
+  }
 
   async function loadAllContents() {
     setIsLoadingLists(true);
@@ -285,7 +331,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       const extracted = await extractCourseFromPdf({
         file,
         series: selectedSeries.join(", "),
-        subject: selectedSubject,
+        subject: effectiveSubject,
       });
 
       const root = (extracted && typeof extracted === "object"
@@ -401,7 +447,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
         chapter: chapter.trim() || null,
         summary: shortSummary.trim() || null,
         content: detailedContent.trim(),
-        subject: selectedSubject,
+        subject: effectiveSubject,
         series: selectedSeries,
         serie: selectedSeries[0] || null,
         order_num: Number(orderNum) || 1,
@@ -424,7 +470,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
             chapter: chapter.trim() || null,
             summary: shortSummary.trim() || null,
             content: detailedContent.trim(),
-            subject: selectedSubject,
+            subject: effectiveSubject,
             series: selectedSeries,
           };
           const retry = editingCourseId
@@ -438,7 +484,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
 
       setEditingCourseId(null);
       setStatusMessage(
-        `Cours enregistré dans courses pour les séries : ${selectedSeries.join(", ")}.`
+        `Cours enregistré dans ${effectiveSubject} pour les séries : ${selectedSeries.join(", ")}.`
       );
       await loadAllContents();
       props.onRefresh?.();
@@ -458,7 +504,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
     setOrderNum(Number(row.order_num) || 1);
     setShortSummary(row.summary || "");
     setDetailedContent(row.content || "");
-    if (row.subject) setSelectedSubject(row.subject);
+    if (row.subject) {
+      const inferred = inferParentAndSubSubject(row.subject);
+      setSelectedSubject(inferred.parentSubject);
+      setSelectedSubSubject(inferred.subSubject);
+    }
     if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
     setActiveTab("courses");
   }
@@ -490,7 +540,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       const data = await invokeAdminAi({
         action: "generate_quiz",
         series: selectedSeries,
-        subject: selectedSubject,
+        subject: effectiveSubject,
         title: quizTitle.trim(),
         questions_count: quizCount,
         text: detailedContent.trim() || shortSummary.trim() || quizTitle.trim(),
@@ -536,7 +586,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
 
       const payload = {
         title: String(parsed?.title || quizTitle.trim()),
-        subject: selectedSubject,
+        subject: effectiveSubject,
         series: selectedSeries,
         questions: questions.length > 0 ? questions : quizPreview.trim(),
       };
@@ -560,7 +610,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
   function startEditQuiz(row: QuizRow) {
     setEditingQuizId(row.id);
     setQuizTitle(row.title || "");
-    if (row.subject) setSelectedSubject(row.subject);
+    if (row.subject) {
+      const inferred = inferParentAndSubSubject(row.subject);
+      setSelectedSubject(inferred.parentSubject);
+      setSelectedSubSubject(inferred.subSubject);
+    }
     if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
     setQuizPreview(
       typeof row.questions === "string"
@@ -597,7 +651,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       const data = await invokeAdminAi({
         action: "generate_annale",
         series: selectedSeries,
-        subject: selectedSubject,
+        subject: effectiveSubject,
         title: annaleTitle.trim(),
         year: annaleYear,
         text: detailedContent.trim() || shortSummary.trim() || annaleTitle.trim(),
@@ -637,7 +691,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       const payload = {
         title: annaleTitle.trim(),
         year: Number(annaleYear) || new Date().getFullYear(),
-        subject: selectedSubject,
+        subject: effectiveSubject,
         series: selectedSeries,
         content: annaleSubjectText.trim(),
         correction: annaleCorrection.trim(),
@@ -667,7 +721,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
     setAnnaleYear(Number(row.year) || new Date().getFullYear());
     setAnnaleSubjectText(pickNonEmptyString(row.subject_content, row.content));
     setAnnaleCorrection(pickNonEmptyString(row.correction_content, row.correction));
-    if (row.subject) setSelectedSubject(row.subject);
+    if (row.subject) {
+      const inferred = inferParentAndSubSubject(row.subject);
+      setSelectedSubject(inferred.parentSubject);
+      setSelectedSubSubject(inferred.subSubject);
+    }
     if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
     setActiveTab("annales");
   }
@@ -699,7 +757,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       const data = await invokeAdminAi({
         action: "generate_flashcards",
         series: selectedSeries,
-        subject: selectedSubject,
+        subject: effectiveSubject,
         title: deckTitle.trim(),
         cards_count: cardsCount,
         text: detailedContent.trim() || shortSummary.trim() || deckTitle.trim(),
@@ -749,7 +807,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
           .from("flashcard_decks")
           .update({
             title: String(parsed?.title || deckTitle.trim()),
-            subject: selectedSubject,
+            subject: effectiveSubject,
             series: selectedSeries,
           })
           .eq("id", deckId);
@@ -759,7 +817,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
           .from("flashcard_decks")
           .insert({
             title: String(parsed?.title || deckTitle.trim()),
-            subject: selectedSubject,
+            subject: effectiveSubject,
             series: selectedSeries,
           })
           .select("id")
@@ -808,7 +866,11 @@ export function AdminDashboard(props: AdminDashboardProps) {
   async function startEditDeck(row: DeckRow) {
     setEditingDeckId(row.id);
     setDeckTitle(row.title || "");
-    if (row.subject) setSelectedSubject(row.subject);
+    if (row.subject) {
+      const inferred = inferParentAndSubSubject(row.subject);
+      setSelectedSubject(inferred.parentSubject);
+      setSelectedSubSubject(inferred.subSubject);
+    }
     if (Array.isArray(row.series) && row.series.length > 0) setSelectedSeries(row.series);
     const { data: cards } = await supabase
       .from("flashcards")
@@ -880,7 +942,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
         kind: audioKind,
         category: audioKind,
         audio_url: audioUrl,
-        subject: selectedSubject,
+        subject: effectiveSubject,
         series: selectedSeries,
         serie: selectedSeries[0] || null,
         duration_sec: audioDuration || null,
@@ -892,7 +954,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
           title: audioTitle.trim(),
           kind: audioKind,
           audio_url: audioUrl,
-          subject: selectedSubject,
+          subject: effectiveSubject,
           series: selectedSeries,
         };
         const retry = await supabase.from("audios").insert(fallbackPayload);
@@ -1008,7 +1070,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
               <button
                 type="button"
                 key={subj}
-                onClick={() => setSelectedSubject(subj)}
+                onClick={() => handleSelectSubject(subj)}
                 className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
                   selectedSubject === subj
                     ? "bg-emerald-600 text-white"
@@ -1019,6 +1081,30 @@ export function AdminDashboard(props: AdminDashboardProps) {
               </button>
             ))}
           </div>
+
+          {subOptions.length > 0 && (
+            <div className="pt-2 space-y-1.5">
+              <span className="block text-xs font-semibold text-emerald-400">
+                Partie de {selectedSubject}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {subOptions.map((sub) => (
+                  <button
+                    type="button"
+                    key={sub}
+                    onClick={() => setSelectedSubSubject(sub)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold border transition ${
+                      selectedSubSubject === sub
+                        ? "bg-emerald-500/20 border-emerald-400 text-emerald-200"
+                        : "bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500"
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
