@@ -148,7 +148,7 @@ function inferParentAndSubSubject(rawSubject?: string): {
     };
   }
 
-  if (norm === "algebre" || norm === "geometrie" || norm === "mathematiques") {
+  if (norm === "algebre" || norm === "geometrie" || norm.includes("mathematiques")) {
     return {
       parentSubject: "Mathématiques",
       subSubject: norm === "geometrie" ? "Géométrie" : "Algèbre",
