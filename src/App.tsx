@@ -69,6 +69,14 @@ type SectionId =
 
 type L2SecondChoice = 'lv2' | 'economy';
 
+type SubjectGroupKey = 'hg' | 'math';
+
+interface SubjectBranchOption {
+  key: string;
+  label: string;
+  description: string;
+}
+
 interface ProfileWithEconomy extends UserProfile {
   economy_track?: string | null;
 }
@@ -86,6 +94,33 @@ const KEY_SUBJECTS_BY_SERIE: Record<Serie, string[]> = {
   T: ['Mathématiques', 'Physique-Chimie', 'Philosophie']
 };
 
+const SUBJECT_BRANCHES: Record<SubjectGroupKey, SubjectBranchOption[]> = {
+  hg: [
+    {
+      key: 'histoire',
+      label: 'Histoire',
+      description: 'Leçons, repères chronologiques et dissertations d’Histoire.'
+    },
+    {
+      key: 'geographie',
+      label: 'Géographie',
+      description: 'Études de cas, croquis et leçons de Géographie.'
+    }
+  ],
+  math: [
+    {
+      key: 'algebre',
+      label: 'Algèbre',
+      description: 'Suites, fonctions, équations, probabilités et nombres complexes.'
+    },
+    {
+      key: 'geometrie',
+      label: 'Géométrie',
+      description: 'Vecteurs, espaces, isométries, coniques et géométrie analytique.'
+    }
+  ]
+};
+
 const REVISION_TABS: {
   id: Extract<SectionId, 'courses' | 'annales' | 'quizzes' | 'flashcards'>;
   label: string;
@@ -100,6 +135,89 @@ const REVISION_TABS: {
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+function normalizeText(value: string): string {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function getSubjectGroup(subject: string): SubjectGroupKey | null {
+  const s = normalizeText(subject);
+  if (!s) return null;
+
+  if (
+    s.includes('histoire-geographie') ||
+    s.includes('histoire geographie') ||
+    s === 'hg' ||
+    s === 'histoire' ||
+    s.startsWith('histoire ') ||
+    s === 'geographie' ||
+    s.startsWith('geographie ')
+  ) {
+    return 'hg';
+  }
+
+  if (
+    s === 'mathematiques' ||
+    s === 'maths' ||
+    s === 'math' ||
+    s.startsWith('mathematiques ') ||
+    s.startsWith('maths ') ||
+    s.includes('algebre') ||
+    s.includes('geometrie')
+  ) {
+    return 'math';
+  }
+
+  return null;
+}
+
+function getCourseBranchKey(course: Course, group: SubjectGroupKey): string | null {
+  const blob = normalizeText(
+    `${course.subject || ''} ${course.chapter || ''} ${course.title || ''}`
+  );
+
+  if (group === 'hg') {
+    if (blob.includes('geographie') || blob.includes('geo')) return 'geographie';
+    if (blob.includes('histoire') || blob.includes('hg')) return 'histoire';
+    return null;
+  }
+
+  if (
+    blob.includes('geometrie') ||
+    blob.includes('vecteur') ||
+    blob.includes('espace') ||
+    blob.includes('isometrie') ||
+    blob.includes('barycentre') ||
+    blob.includes('conique') ||
+    blob.includes('produit scalaire') ||
+    blob.includes('similitude')
+  ) {
+    return 'geometrie';
+  }
+
+  if (
+    blob.includes('algebre') ||
+    blob.includes('suite') ||
+    blob.includes('fonction') ||
+    blob.includes('derive') ||
+    blob.includes('integrale') ||
+    blob.includes('logarithme') ||
+    blob.includes('exponentielle') ||
+    blob.includes('complexe') ||
+    blob.includes('probabilite') ||
+    blob.includes('statistique') ||
+    blob.includes('equation') ||
+    blob.includes('matrice')
+  ) {
+    return 'algebre';
+  }
+
+  return null;
 }
 
 function isLiterarySerie(serie?: string): boolean {
@@ -120,20 +238,20 @@ function matchesSerie(item: { serie?: string; series?: string[] }, targetSerie: 
 }
 
 function belongsToSubject(courseSubject: string, targetSubject: string): boolean {
-  const a = courseSubject.toLowerCase().trim();
-  const b = targetSubject.toLowerCase().trim();
+  const a = normalizeText(courseSubject);
+  const b = normalizeText(targetSubject);
+  if (!a || !b) return false;
+
+  const groupA = getSubjectGroup(a);
+  const groupB = getSubjectGroup(b);
+  if (groupA && groupB) return groupA === groupB;
+
   if (a === b || a.includes(b) || b.includes(a)) return true;
   if (b.includes('svt') && (a.includes('sciences de la vie') || a.includes('svt'))) return true;
   if (b.includes('philo') && a.includes('philosophie')) return true;
   if (
-    b.includes('histoire') &&
-    (a.includes('histoire') || a.includes('géographie') || a.includes('geographie'))
-  ) {
-    return true;
-  }
-  if (
     b.includes('gestion') &&
-    (a.includes('gestion') || a.includes('comptabilité') || a.includes('comptabilite'))
+    (a.includes('gestion') || a.includes('comptabilite'))
   ) {
     return true;
   }
@@ -176,19 +294,13 @@ function getSubjectIcon(subject: string): {
   Icon: React.ComponentType<{ className?: string }>;
   className: string;
 } {
-  const s = subject
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-
+  const s = normalizeText(subject);
   const neutralClass = 'bg-slate-800/70 text-slate-300 border-slate-700';
 
   if (s.includes('franc')) return { Icon: Feather, className: neutralClass };
   if (s.includes('philo')) return { Icon: Compass, className: neutralClass };
-  if (s.includes('histoire') || s.includes('geographie')) {
-    return { Icon: Globe2, className: neutralClass };
-  }
-  if (s.includes('math')) return { Icon: Calculator, className: neutralClass };
+  if (getSubjectGroup(s) === 'hg') return { Icon: Globe2, className: neutralClass };
+  if (getSubjectGroup(s) === 'math') return { Icon: Calculator, className: neutralClass };
   if (s.includes('physique') || s.includes('chimie')) {
     return { Icon: Atom, className: neutralClass };
   }
@@ -332,6 +444,7 @@ function AuthenticatedAppShell({
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
   const [openSubject, setOpenSubject] = useState<string | null>(null);
+  const [subjectBranch, setSubjectBranch] = useState<string | null>(null);
   const [openCourse, setOpenCourse] = useState<Course | null>(null);
 
   const [activeQuizId, setActiveQuizId] = useState<string | null>(null);
@@ -368,10 +481,16 @@ function AuthenticatedAppShell({
   );
 
   const navigateTo = useCallback(
-    (nextSection: SectionId, options?: { subject?: string | null; course?: Course | null }) => {
+    (
+      nextSection: SectionId,
+      options?: { subject?: string | null; branch?: string | null; course?: Course | null }
+    ) => {
       setStatusNote(null);
       if (options && 'subject' in options) {
         setOpenSubject(options.subject ?? null);
+      }
+      if (options && 'branch' in options) {
+        setSubjectBranch(options.branch ?? null);
       }
       if (options && 'course' in options) {
         setOpenCourse(options.course ?? null);
@@ -390,6 +509,10 @@ function AuthenticatedAppShell({
     if (section === 'courses') {
       if (openCourse) {
         setOpenCourse(null);
+        return;
+      }
+      if (subjectBranch) {
+        setSubjectBranch(null);
         return;
       }
       if (openSubject) {
@@ -421,7 +544,7 @@ function AuthenticatedAppShell({
       setSection(previousSection);
       return nextStack;
     });
-  }, [section, openCourse, openSubject, activeQuizId, activeDeckId]);
+  }, [section, openCourse, subjectBranch, openSubject, activeQuizId, activeDeckId]);
 
   useEffect(() => {
     if (profile) {
@@ -510,13 +633,30 @@ function AuthenticatedAppShell({
     return Array.from(new Set([...allowedSubjects, ...extraSubjects]));
   }, [allowedSubjects, serieCourses]);
 
+  const openSubjectGroup: SubjectGroupKey | null = openSubject
+    ? getSubjectGroup(openSubject)
+    : null;
+
   const coursesForOpenSubject = useMemo(() => {
     if (!openSubject) return [];
+
+    if (openSubjectGroup) {
+      if (!subjectBranch) return [];
+      return serieCourses
+        .filter(
+          (c) =>
+            getSubjectGroup(c.subject) === openSubjectGroup &&
+            getCourseBranchKey(c, openSubjectGroup) === subjectBranch
+        )
+        .slice()
+        .sort(compareCourseOrder);
+    }
+
     return serieCourses
       .filter((c) => belongsToSubject(c.subject, openSubject))
       .slice()
       .sort(compareCourseOrder);
-  }, [serieCourses, openSubject]);
+  }, [serieCourses, openSubject, openSubjectGroup, subjectBranch]);
 
   const filteredAudios = useMemo(
     () => audios.filter((a) => !a.serie || a.serie === effectiveSerie),
@@ -621,6 +761,12 @@ function AuthenticatedAppShell({
     desktopNavItems.push({ id: 'admin', label: 'Admin', icon: ShieldCheck });
   }
 
+  const activeBranchLabel =
+    openSubjectGroup && subjectBranch
+      ? SUBJECT_BRANCHES[openSubjectGroup].find((b) => b.key === subjectBranch)?.label ||
+        subjectBranch
+      : null;
+
   return (
     <AudioProvider profile={profile}>
       {section === 'audio' ? (
@@ -654,6 +800,7 @@ function AuthenticatedAppShell({
                     onChange={(e) => {
                       setSelectedSerie(e.target.value as Serie);
                       setOpenSubject(null);
+                      setSubjectBranch(null);
                       setOpenCourse(null);
                       setActiveQuizId(null);
                       setActiveDeckId(null);
@@ -709,6 +856,7 @@ function AuthenticatedAppShell({
                       onClick={() => {
                         if (item.id === 'courses') {
                           setOpenSubject(null);
+                          setSubjectBranch(null);
                           setOpenCourse(null);
                         }
                         navigateTo(item.id);
@@ -776,6 +924,7 @@ function AuthenticatedAppShell({
                       type="button"
                       onClick={() => {
                         setOpenSubject(null);
+                        setSubjectBranch(null);
                         setOpenCourse(null);
                         setActiveQuizId(null);
                         setActiveDeckId(null);
@@ -860,7 +1009,9 @@ function AuthenticatedAppShell({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
                   <button
                     type="button"
-                    onClick={() => navigateTo('courses', { subject: null, course: null })}
+                    onClick={() =>
+                      navigateTo('courses', { subject: null, branch: null, course: null })
+                    }
                     className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
                   >
                     <p className="text-xs text-slate-400">Cours — Série {effectiveSerie}</p>
@@ -888,7 +1039,9 @@ function AuthenticatedAppShell({
                     className="text-left bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 transition"
                   >
                     <p className="text-xs text-slate-400">Flashcards — Série {effectiveSerie}</p>
-                    <p className="text-2xl font-bold text-white mt-1">{filteredFlashcards.length}</p>
+                    <p className="text-2xl font-bold text-white mt-1">
+                      {filteredFlashcards.length}
+                    </p>
                   </button>
                 </div>
 
@@ -906,7 +1059,13 @@ function AuthenticatedAppShell({
                         <button
                           key={subj}
                           type="button"
-                          onClick={() => navigateTo('courses', { subject: subj, course: null })}
+                          onClick={() =>
+                            navigateTo('courses', {
+                              subject: subj,
+                              branch: null,
+                              course: null
+                            })
+                          }
                           className="w-full flex items-center justify-between bg-slate-900 hover:bg-slate-800/80 border border-slate-800 rounded-2xl p-4 text-left transition"
                         >
                           <div>
@@ -944,9 +1103,12 @@ function AuthenticatedAppShell({
                   <article className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
                     <div className="space-y-1 border-b border-slate-800 pb-4">
                       <p className="text-xs text-emerald-400 font-semibold">
-                        {openCourse.subject} • {openCourse.chapter}
+                        {openCourse.subject}
+                        {activeBranchLabel ? ` • ${activeBranchLabel}` : ''} • {openCourse.chapter}
                       </p>
-                      <h2 className="text-xl sm:text-2xl font-bold text-white">{openCourse.title}</h2>
+                      <h2 className="text-xl sm:text-2xl font-bold text-white">
+                        {openCourse.title}
+                      </h2>
                       {openCourse.summary && (
                         <p className="text-sm text-slate-400 leading-relaxed pt-1">
                           {openCourse.summary}
@@ -969,28 +1131,99 @@ function AuthenticatedAppShell({
                       </button>
                     </div>
                   </article>
-                ) : openSubject ? (
+                ) : openSubject && openSubjectGroup && !subjectBranch ? (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <p className="text-xs text-emerald-400 font-semibold">
-                          Série {effectiveSerie} • Matière
+                          Série {effectiveSerie} • {openSubject}
                         </p>
-                        <h2 className="text-xl font-bold text-white">{openSubject}</h2>
+                        <h2 className="text-xl font-bold text-white">Choisis ta partie</h2>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setOpenSubject(null)}
+                        onClick={() => {
+                          setOpenSubject(null);
+                          setSubjectBranch(null);
+                        }}
                         className="text-xs font-semibold text-emerald-400 hover:underline"
                       >
                         Toutes les matières
                       </button>
                     </div>
 
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      {SUBJECT_BRANCHES[openSubjectGroup].map((branch) => {
+                        const branchCoursesCount = serieCourses.filter(
+                          (c) =>
+                            getSubjectGroup(c.subject) === openSubjectGroup &&
+                            getCourseBranchKey(c, openSubjectGroup) === branch.key
+                        ).length;
+
+                        return (
+                          <button
+                            key={branch.key}
+                            type="button"
+                            onClick={() => setSubjectBranch(branch.key)}
+                            className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/60 rounded-2xl p-5 text-left transition"
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <p className="font-bold text-white text-base">{branch.label}</p>
+                              <p className="text-xs text-slate-400 leading-relaxed">
+                                {branch.description}
+                              </p>
+                              <p className="text-xs text-emerald-400 font-semibold pt-1">
+                                {branchCoursesCount}{' '}
+                                {branchCoursesCount > 1
+                                  ? 'leçons disponibles'
+                                  : 'leçon disponible'}
+                              </p>
+                            </div>
+                            <ChevronRight className="w-5 h-5 text-emerald-400 shrink-0" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : openSubject ? (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs text-emerald-400 font-semibold">
+                          Série {effectiveSerie} • {openSubject}
+                        </p>
+                        <h2 className="text-xl font-bold text-white">
+                          {activeBranchLabel || openSubject}
+                        </h2>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        {subjectBranch && (
+                          <button
+                            type="button"
+                            onClick={() => setSubjectBranch(null)}
+                            className="text-xs font-semibold text-slate-300 hover:text-white"
+                          >
+                            Changer de partie
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenSubject(null);
+                            setSubjectBranch(null);
+                          }}
+                          className="text-xs font-semibold text-emerald-400 hover:underline"
+                        >
+                          Toutes les matières
+                        </button>
+                      </div>
+                    </div>
+
                     {coursesForOpenSubject.length === 0 ? (
                       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
                         <p className="text-sm text-slate-300">
-                          Aucun cours publié pour <strong>{openSubject}</strong> en Série{' '}
+                          Aucun cours publié pour{' '}
+                          <strong>{activeBranchLabel || openSubject}</strong> en Série{' '}
                           {effectiveSerie} pour le moment.
                         </p>
                         <button
@@ -999,7 +1232,7 @@ function AuthenticatedAppShell({
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
-                          <span>Réviser {openSubject} avec Tania IA</span>
+                          <span>Réviser {activeBranchLabel || openSubject} avec Tania IA</span>
                         </button>
                       </div>
                     ) : (
@@ -1092,12 +1325,16 @@ function AuthenticatedAppShell({
                             belongsToSubject(c.subject, subj)
                           ).length;
                           const { Icon: SubjectIcon, className: iconClass } = getSubjectIcon(subj);
+                          const group = getSubjectGroup(subj);
 
                           return (
                             <button
                               key={subj}
                               type="button"
-                              onClick={() => setOpenSubject(subj)}
+                              onClick={() => {
+                                setOpenSubject(subj);
+                                setSubjectBranch(null);
+                              }}
                               className="w-full flex items-center justify-between gap-3 bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-emerald-700/50 rounded-2xl p-4 text-left transition"
                             >
                               <div className="flex items-center gap-3.5 min-w-0">
@@ -1111,7 +1348,11 @@ function AuthenticatedAppShell({
                                     {subj}
                                   </p>
                                   <p className="text-xs text-slate-400 mt-0.5">
-                                    {count} {count > 1 ? 'cours disponibles' : 'cours disponible'}
+                                    {group === 'hg'
+                                      ? `Histoire & Géographie • ${count} ${count > 1 ? 'cours' : 'cours'}`
+                                      : group === 'math'
+                                        ? `Algèbre & Géométrie • ${count} ${count > 1 ? 'cours' : 'cours'}`
+                                        : `${count} ${count > 1 ? 'cours disponibles' : 'cours disponible'}`}
                                   </p>
                                 </div>
                               </div>
@@ -1617,6 +1858,7 @@ function AuthenticatedAppShell({
                       onClick={() => {
                         if (item.id === 'courses') {
                           setOpenSubject(null);
+                          setSubjectBranch(null);
                           setOpenCourse(null);
                         }
                         navigateTo(item.id);
@@ -1676,14 +1918,15 @@ export function App() {
   const fetchAllData = useCallback(async (currentUserId?: string | null) => {
     setLoading(true);
     try {
-      const [coursesRes, audiosRes, annalesRes, quizzesRes, decksRes, cardsRes] = await Promise.all([
-        supabase.from('courses').select('*').order('id', { ascending: false }),
-        supabase.from('audios').select('*').order('id', { ascending: false }),
-        supabase.from('annales').select('*').order('id', { ascending: false }),
-        supabase.from('quizzes').select('*').order('id', { ascending: false }),
-        supabase.from('flashcard_decks').select('*').order('id', { ascending: false }),
-        supabase.from('flashcards').select('*').order('id', { ascending: true })
-      ]);
+      const [coursesRes, audiosRes, annalesRes, quizzesRes, decksRes, cardsRes] =
+        await Promise.all([
+          supabase.from('courses').select('*').order('id', { ascending: false }),
+          supabase.from('audios').select('*').order('id', { ascending: false }),
+          supabase.from('annales').select('*').order('id', { ascending: false }),
+          supabase.from('quizzes').select('*').order('id', { ascending: false }),
+          supabase.from('flashcard_decks').select('*').order('id', { ascending: false }),
+          supabase.from('flashcards').select('*').order('id', { ascending: true })
+        ]);
 
       if (!coursesRes.error && coursesRes.data) setCourses(coursesRes.data as Course[]);
       if (!audiosRes.error && audiosRes.data) setAudios(audiosRes.data as AudioLesson[]);
